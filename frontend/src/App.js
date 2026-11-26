@@ -1553,6 +1553,11 @@ Return JSON only:
  setPage("itinerary");
  closeModal();
  };
+ const doQuickItinerary = lead => {
+  setInitItinerary({ mode: "quick", lead_id: lead.id, lead_name: lead.name, destination: lead.destination, start_date: lead.travel_date||"", end_date: lead.end_date||"", pax: lead.pax||2, kids: lead.kids||0 });
+  setPage("itinerary");
+  closeModal();
+ };
  const doPickMethod = (lead, actionType) => {
  if (actionType === "itinerary") {
   const leadItins = itineraries.filter(it => it.lead_id === lead.id);
@@ -1982,7 +1987,7 @@ Return JSON only:
   const { actionType } = modal.data;
   const lead = modal.lead;
   const ACTS = {
-   itinerary: { ai: ()=>{ closeModal(); doItinerary(lead); }, manual: ()=>doManualItinerary(lead), label:"Itinerary",   aiDesc:"Claude builds a day-by-day itinerary with hotel suggestions based on destination, dates, and notes.",   manualDesc:"Opens the Itinerary Builder pre-filled with lead details — destination, dates, pax. Add days, hotels, and flights yourself." },
+   itinerary: { ai: ()=>{ closeModal(); doItinerary(lead); }, manual: ()=>doManualItinerary(lead), quick: ()=>doQuickItinerary(lead), label:"Itinerary",   aiDesc:"Claude builds a day-by-day itinerary with hotel suggestions based on destination, dates, and notes.",   manualDesc:"Opens the Itinerary Builder pre-filled with lead details — destination, dates, pax. Add days, hotels, and flights yourself.", quickDesc:"Paste a vendor package, email, or trip details — AI parses and structures it into an itinerary. Fastest for existing packages." },
    quote:     { ai: ()=>{ closeModal(); doQuote(lead); },     manual: ()=>doManualQuote(lead),     label:"Vendor Email", aiDesc:"Claude drafts the vendor inquiry email — you can edit before sending.",                                    manualDesc:"Opens a pre-filled template with lead details. Write the email yourself, no AI used." },
    invoice:   { ai: ()=>{ closeModal(); doInvoice(lead); },   manual: ()=>doManualInvoice(lead),   label:"Invoice",      aiDesc:"Claude generates line items and amounts from the lead's package details.",                                  manualDesc:"Opens a blank invoice pre-filled with lead name, destination, and budget. Fill in the rest." },
    voucher:   { ai: ()=>{ closeModal(); doVoucher(lead); },   manual: ()=>doManualVoucher(lead),   label:"Voucher",      aiDesc:"Claude generates the confirmation voucher with hotel, inclusions, and notes.",                             manualDesc:"Opens a pre-filled voucher form. Enter hotel, room type, and inclusions yourself." },
@@ -2008,9 +2013,10 @@ Return JSON only:
     <div style={{ fontSize:13, color:"#475569", marginBottom:18 }}>
      Creating {act.label} for <strong style={{ color:"#0F172A" }}>{lead.name}</strong> — {lead.destination}
     </div>
-    <div style={{ display:"flex", gap:14, marginBottom:20 }}>
+    <div style={{ display:"flex", gap:14, marginBottom:20, flexWrap:"wrap" }}>
      <Card icon="✎" heading="Manual" desc={act.manualDesc} onClick={act.manual} accent="#1A6B8A"/>
      <Card icon="✦" heading="AI Generate" desc={act.aiDesc} onClick={act.ai} accent="#7C3AED"/>
+     {act.quick && <Card icon="⚡" heading="Quick Generate" desc={act.quickDesc} onClick={act.quick} accent="#15803D"/>}
     </div>
     <div style={{ textAlign:"right" }}>
      <Btn v="ghost" s={{ fontSize:12 }} onClick={closeModal}>Cancel</Btn>
@@ -7631,6 +7637,7 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
  const [vrSending, setVrSending] = useState(false);
  const [expandedGroups, setExpandedGroups] = useState({});
  const [saveMode, setSaveMode] = useState("update");
+ const [quickModal, setQuickModal] = useState(null); // { lead_id, text, parsing }
  useEffect(() => { setSaveMode("update"); }, [itin.id]);
  const linkedLead = leads.find(l => l.id === itin.lead_id) || (itin.lead_id ? {
   id: itin.lead_id,
@@ -7647,6 +7654,11 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
  // Open create form seeded from a lead (triggered from Leads page)
  useEffect(() => {
   if (initData) {
+   if (initData.mode === "quick") {
+    setQuickModal({ lead_id: initData.lead_id || "", text: "", parsing: false });
+    setInitData(null);
+    return;
+   }
    if (initData.id && (initData.days || initData.hotels || initData.flights)) {
     let imgs = null;
     try { imgs = JSON.parse(localStorage.getItem(`sfn_itin_imgs_${initData.id}`) || 'null'); } catch {}
@@ -8054,6 +8066,9 @@ Rules:
        <input value={itinSearch} onChange={e=>setItinSearch(e.target.value)} placeholder="Search itineraries…"
         style={{ ...IS, padding:"7px 12px", fontSize:13, width:220 }}/>
       )}
+      <Btn v="secondary" icon="ai" onClick={() => setQuickModal({ lead_id: "", text: "", parsing: false })} s={{ background:"#F0FDF4", color:"#15803D", border:"1px solid #86EFAC" }}>
+       ⚡ Quick Generate
+      </Btn>
       <Btn v="primary" icon="itinerary" onClick={() => { setItin({ ...EMPTY_ITIN, id:`ITN${Date.now().toString().slice(-6)}` }); setView("edit"); setTab("overview"); }}>
        + New Itinerary
       </Btn>
@@ -10192,6 +10207,147 @@ body{padding-bottom:80px}
    adults={itin.pax||2}
    toast$={toast$}
   />
+
+  {/* ── Quick Generate Modal ── */}
+  {quickModal && (() => {
+   const qLead = leads.find(l => l.id === quickModal.lead_id);
+   const parseAndGenerate = async () => {
+    if (!quickModal.text.trim()) { toast$("Paste vendor package details first", true); return; }
+    if (!quickModal.lead_id) { toast$("Select a lead first", true); return; }
+    setQuickModal(p => ({ ...p, parsing: true }));
+    try {
+     const lead = leads.find(l => l.id === quickModal.lead_id) || {};
+     const data = await askClaudeJSON(
+      `You are a travel itinerary parser. Parse the following vendor package details and return a structured JSON itinerary.
+
+Lead details:
+- Name: ${lead.name || ""}
+- Destination: ${lead.destination || ""}
+- Travel dates: ${lead.travel_date || ""} to ${lead.end_date || ""}
+- Travelers: ${lead.pax || 2} adults, ${lead.kids || 0} children
+
+Vendor package text:
+${quickModal.text}
+
+Return ONLY a valid JSON object (no markdown, no code fences) with this exact structure:
+{
+  "title": "trip title",
+  "destination": "main destination city/country",
+  "highlights": ["3 short highlight strings"],
+  "hotels": [{"name":"","destination":"","check_in":"YYYY-MM-DD","check_out":"YYYY-MM-DD","room_type":"","meals":"","rating":4,"cost_per_night":0,"nights":1}],
+  "flights": [{"from":"","to":"","date":"YYYY-MM-DD","airline":"","flight_no":"","class":"Economy","cost":0}],
+  "inclusions": ["item1"],
+  "exclusions": ["item1"],
+  "days": [{"day":1,"date":"","title":"","location":"","hotel":"","activities":[{"time":"","type":"sightseeing","title":"","desc":"","cost":0}]}],
+  "selling_price": 0,
+  "notes": ""
+}
+
+Rules:
+- Extract hotel names, room types, meal plans exactly as written in the package
+- If pricing is mentioned, store vendor cost in cost_per_night; set selling_price to 0 (user will set their own)
+- Activity types must be one of: sightseeing, flight, transfer, adventure, meal, leisure, hotel, shopping, other
+- If dates not specified, leave as empty string ""
+- Max 3 activities per day, keep descriptions under 15 words`,
+      "You are a travel package parser. Output ONLY a single raw JSON object. No markdown, no backticks, no explanation.",
+      4000
+     );
+     const newId = `ITN${Date.now().toString().slice(-6)}`;
+     const newItin = {
+      ...EMPTY_ITIN,
+      ...data,
+      id: newId,
+      lead_id: lead.id,
+      lead_name: lead.name || "",
+      destination: data.destination || lead.destination || "",
+      start_date: data.hotels?.[0]?.check_in || lead.travel_date || "",
+      end_date: data.hotels?.[data.hotels.length-1]?.check_out || lead.end_date || "",
+      pax: lead.pax || 2,
+      kids: lead.kids || 0,
+      title: data.title || `${data.destination || lead.destination} Trip`,
+      highlights: data.highlights || [],
+      hotels: (data.hotels || []).map((h, i) => ({ ...h, id: `H${i}`, cost_per_night: Number(h.cost_per_night) || 0, nights: Number(h.nights) || 1, rating: Number(h.rating) || 4 })),
+      flights: (data.flights || []).map((f, i) => ({ ...f, id: `F${i}`, cost: Number(f.cost) || 0 })),
+      inclusions: data.inclusions || [],
+      exclusions: data.exclusions || [],
+      days: (data.days || []).map(d => ({
+       ...d,
+       day: Number(d.day),
+       activities: (d.activities || []).map((a, ai) => ({ ...a, id: `A${ai}`, cost: Number(a.cost) || 0, type: ACT_TYPES[a.type] ? a.type : "sightseeing" })),
+      })),
+      notes: data.notes || "",
+      selling_price: 0,
+     };
+     setItineraries(p => [newItin, ...p]);
+     setItin(newItin);
+     setView("edit");
+     setTab("days");
+     setQuickModal(null);
+     toast$("Itinerary generated! Review details and set your selling price.");
+    } catch(e) {
+     toast$("Parse error: " + e.message, true);
+     setQuickModal(p => ({ ...p, parsing: false }));
+    }
+   };
+   return (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,.55)", zIndex:1200, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
+     <div style={{ background:"#fff", borderRadius:18, width:"100%", maxWidth:640, maxHeight:"90vh", overflow:"auto", boxShadow:"0 24px 64px rgba(0,0,0,.45)" }}>
+      <div style={{ padding:"20px 26px", borderBottom:"1px solid #E6ECF5", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+       <div>
+        <div style={{ fontWeight:800, fontSize:17, color:"#0F172A" }}>⚡ Quick Generate Itinerary</div>
+        <div style={{ fontSize:12, color:"#64748B", marginTop:3 }}>Paste a vendor package, email, or any trip details — AI will structure it instantly</div>
+       </div>
+       <button onClick={() => setQuickModal(null)} style={{ background:"none", border:"none", fontSize:22, color:"#94A3B8", cursor:"pointer", lineHeight:1 }}>×</button>
+      </div>
+      <div style={{ padding:"22px 26px" }}>
+       {/* Lead selector */}
+       <div style={{ marginBottom:16 }}>
+        <label style={{ fontSize:12, fontWeight:700, color:"#374151", display:"block", marginBottom:6 }}>Lead (required)</label>
+        <select value={quickModal.lead_id} onChange={e => setQuickModal(p => ({ ...p, lead_id: e.target.value }))}
+         style={{ width:"100%", padding:"9px 12px", border:"1.5px solid #CBD5E1", borderRadius:8, fontSize:13, color:"#0F172A", background:"#fff", outline:"none" }}>
+         <option value="">— Select lead —</option>
+         {leads.map(l => <option key={l.id} value={l.id}>{l.name} · {l.destination}</option>)}
+        </select>
+        {qLead && (
+         <div style={{ marginTop:8, display:"flex", gap:12, fontSize:11, color:"#64748B", flexWrap:"wrap" }}>
+          <span>📍 {qLead.destination}</span>
+          <span>📅 {qLead.travel_date}{qLead.end_date ? " → "+qLead.end_date : ""}</span>
+          <span>👤 {qLead.pax} adults{qLead.kids ? ` + ${qLead.kids} kids` : ""}</span>
+         </div>
+        )}
+       </div>
+
+       {/* Package text area */}
+       <div style={{ marginBottom:20 }}>
+        <label style={{ fontSize:12, fontWeight:700, color:"#374151", display:"block", marginBottom:6 }}>
+         Vendor Package Details
+         <span style={{ fontWeight:400, color:"#94A3B8", marginLeft:6 }}>Paste email, PDF text, or type key details</span>
+        </label>
+        <textarea
+         value={quickModal.text}
+         onChange={e => setQuickModal(p => ({ ...p, text: e.target.value }))}
+         placeholder={`Paste vendor package details here…\n\nExample:\nHotel: Taj Exotica, Maldives — Water Villa, 4 nights, MAP plan, ₹28,000/night\nFlight: AI-192 BOM-MLE 15 Jan, Return AI-193 19 Jan, Economy\nInclusions: Return speedboat transfers, Daily breakfast & dinner, Snorkeling\nExclusions: Flights, Visa fees, Personal expenses`}
+         rows={10}
+         style={{ width:"100%", padding:"12px 14px", border:"1.5px solid #CBD5E1", borderRadius:10, fontSize:12, color:"#0F172A", resize:"vertical", outline:"none", lineHeight:1.6, fontFamily:"inherit", boxSizing:"border-box" }}
+        />
+       </div>
+
+       <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+        <button onClick={() => setQuickModal(null)} style={{ padding:"9px 20px", border:"1px solid #CBD5E1", borderRadius:8, background:"#fff", color:"#64748B", fontSize:13, cursor:"pointer", fontWeight:600 }}>
+         Cancel
+        </button>
+        <button onClick={parseAndGenerate} disabled={quickModal.parsing}
+         style={{ padding:"9px 24px", border:"none", borderRadius:8, background: quickModal.parsing ? "#94A3B8" : "#15803D", color:"#fff", fontSize:13, cursor: quickModal.parsing ? "not-allowed" : "pointer", fontWeight:700, display:"flex", alignItems:"center", gap:8 }}>
+         {quickModal.parsing ? (
+          <><span style={{ width:14, height:14, border:"2px solid rgba(255,255,255,.4)", borderTopColor:"#fff", borderRadius:"50%", display:"inline-block", animation:"spin .8s linear infinite" }}/> Parsing…</>
+         ) : "⚡ Parse & Generate"}
+        </button>
+       </div>
+      </div>
+     </div>
+    </div>
+   );
+  })()}
   </>
  );
 }
