@@ -1155,7 +1155,7 @@ const [mediaData, , refreshMedia]       = useRefData(K("media_data"), "/api/medi
   }
  };
  const downloadLeads = () => {
-  const fields = ["id","name","email","phone","destination","travel_date","end_date","pax","kids","budget","budget_range","status","source","tour_type","city","assigned_to","follow_up_date","notes","created_at"];
+  const fields = ["id","name","email","phone","destination","travel_date","end_date","pax","kids","kids_ages","budget","budget_currency","status","source","tour_type","city","assigned_to","follow_up_date","follow_up_note","notes","created_at"];
   const esc = v => String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
   const headerRow = `<tr>${fields.map(f=>`<th style="background:#1A6B8A;color:#fff;font-weight:700;padding:6px 10px">${f}</th>`).join("")}</tr>`;
   const dataRows = leads.map(l=>`<tr>${fields.map(f=>`<td style="padding:5px 8px;border:1px solid #e2e8f0">${esc(l[f])}</td>`).join("")}</tr>`).join("");
@@ -1443,7 +1443,7 @@ Write the subject on the first line, then a blank line, then the email body. Kee
  `Generate a detailed travel invoice JSON for Safarnaama Holidays (Indian travel company).
 Client: ${lead.name}, Destination: ${lead.destination}
 Travel Date: ${lead.travel_date}, Adults: ${lead.pax}, Kids: ${lead.kids||0}
-Budget: INR ${lead.budget}, Notes: ${lead.notes||""}
+Budget: INR ${lead.budget}
 Break the package into realistic line items by category. Categories allowed: Hotel, Flight, Transfer, Visa, Activity, Meal, Insurance, Miscellaneous.
 Return JSON only — no markdown:
 {"invoice_no":"${aiInvNo}","date":"${today()}","due_date":"${lead.travel_date||today()}","payment_terms":"50% advance, balance 7 days before departure",
@@ -1930,7 +1930,7 @@ Return JSON only:
  {/* PAGE */}
  <div style={{ flex:1, overflow:"auto", padding:22, background: isDark ? "#0D1117" : undefined }}>
  {page==="dashboard" && <PageDashboard leads={leads} quotes={quotes} invoices={invoices} vendors={vendors} tasks={tasks} itineraries={itineraries} setPage={setPage} bizSettings={bizSettings}/>}
- {page==="leads" && <PageLeads leads={leads} setLeads={setLeads} users={users} currentUser={currentUser} onPickMethod={doPickMethod} onDownloadLeads={downloadLeads} onUploadLeads={uploadLeadsFile} bizSettings={bizSettings} setBizSettings={setBizSettings} refData={refData} refLoading={refLoading} toast$={toast$} onPreview={doPreview} invoices={invoices} vouchers={vouchers} itineraries={itineraries} companyProfile={companyProfile}/>}
+ {page==="leads" && <PageLeads leads={leads} setLeads={setLeads} users={users} currentUser={currentUser} onPickMethod={doPickMethod} onQuickItin={doQuickItinerary} onDownloadLeads={downloadLeads} onUploadLeads={uploadLeadsFile} bizSettings={bizSettings} setBizSettings={setBizSettings} refData={refData} refLoading={refLoading} toast$={toast$} onPreview={doPreview} invoices={invoices} vouchers={vouchers} itineraries={itineraries} companyProfile={companyProfile}/>}
  {page==="itinerary" && <PageItinerary leads={leads} itineraries={itineraries} setItineraries={setItineraries} initData={initItinerary} setInitData={setInitItinerary} toast$={toast$} onRequestQuote={payload => doPickMethod(payload.lead||payload, "quote")} brand={brand} quotes={quotes} bizSettings={bizSettings} setBizSettings={setBizSettings} refData={refData} refLoading={refLoading} refreshRef={refreshRef} onPreview={doPreview} vendors={vendors} mediaData={mediaData||[]} refreshMedia={refreshMedia}
   onEmailItin={async (itin, tpl) => {
    const lead = leads.find(l => l.id === itin.lead_id);
@@ -1948,7 +1948,9 @@ Return JSON only:
   onWhatsAppItin={(itin) => {
    const lead = leads.find(l => l.id === itin.lead_id);
    setWaItinModal({ itin, lead });
-  }}/>}
+  }}
+  onEmailHtml={(to, leadName, subject, html) => setEmailDocModal({ to, leadName, subject, html })}
+  companyProfile={companyProfile}/>}
  {page==="tasks" && <PageTasks tasks={tasks} setTasks={setTasks} users={users} leads={leads} currentUser={currentUser} isAdmin={isAdmin} onCreateTask={openTaskModal} bizSettings={bizSettings}/>}
  {page==="quotes" && <PageQuotes quotes={quotes} setQuotes={setQuotes} vendors={vendors} leads={leads} bizSettings={bizSettings} toast$={toast$} onPreview={q=>{ const lead=leads.find(l=>l.id===q.lead_id); doPreview("quote",{...q, lead_name:q.lead_name, destination:q.destination, travel_date:lead?.travel_date||"", pax:lead?.pax||q.pax||"", kids:lead?.kids||0, services:q.services||(q.hotel_name?[{name:q.hotel_name,price:q.final_cost}]:[]), total_price:q.total_price||q.final_cost, inclusions:q.inclusions||"", exclusions:q.exclusions||"", notes:q.email_body||q.notes||""}); }}/>}
  {page==="vendors" && <PageVendors vendors={vendors} setVendors={setVendors} onDownloadVendors={downloadVendors} onUploadVendors={uploadVendorsFile} bizSettings={bizSettings} setBizSettings={setBizSettings} refData={refData} toast$={toast$}/>}
@@ -3876,15 +3878,15 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
  );
 }
 
- function PageLeads({ leads, setLeads, users, currentUser, onPickMethod, onDownloadLeads, onUploadLeads, bizSettings, setBizSettings, refData, refLoading, toast$, onPreview, invoices, vouchers, itineraries: allItineraries, companyProfile }) {
+ function PageLeads({ leads, setLeads, users, currentUser, onPickMethod, onQuickItin, onDownloadLeads, onUploadLeads, bizSettings, setBizSettings, refData, refLoading, toast$, onPreview, invoices, vouchers, itineraries: allItineraries, companyProfile }) {
  const allDestinations = [...(refData?.destinations||[]), ...(bizSettings.custom_destinations||[])];
  const addCustomDest  = val => setBizSettings(p=>({...p, custom_destinations:[...new Set([...(p.custom_destinations||[]),val])]}));
  const leadStatuses = bizSettings?.lead_statuses || ["New","Quote Requested","Quote Received","Quote Sent","Confirmed","Cancelled"];
  const [showAdd, setShowAdd] = useState(false);
  const [search, setSearch] = useState("");
  const LEAD_SOURCES = ["Walk-in","Phone","Website","Facebook","Instagram","WhatsApp","Google Ads","Referral","Other"];
- const BUDGET_RANGES = ["<50K","50K–1L","1L–2L","2L–5L","5L+"];
- const [form, setForm] = useState({ name:"", email:"", phone:"", destination:"", pax:2, kids:0, budget:"", budget_range:"", travel_date:"", end_date:"", notes:"", assigned_to:"", source:"", follow_up_date:"" });
+ const BUDGET_CURRENCIES = ["INR","USD","EUR","GBP","AED"];
+ const [form, setForm] = useState({ name:"", email:"", phone:"", destination:"", pax:2, kids:0, kids_ages:"", budget:"", budget_currency:"INR", travel_date:"", end_date:"", notes:"", assigned_to:"", source:"", follow_up_date:"", follow_up_note:"" });
  const [editingId, setEditingId] = useState(null);
  const [waModal, setWaModal]     = useState(null);
  const [docsModal, setDocsModal] = useState(null);
@@ -3913,7 +3915,7 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
  }
  setShowAdd(false);
  setEditingId(null);
- setForm({ name:"",email:"",phone:"",destination:"",pax:2,kids:0,budget:"",budget_range:"",travel_date:"",end_date:"",notes:"",assigned_to:"",source:"",follow_up_date:"" });
+ setForm({ name:"",email:"",phone:"",destination:"",pax:2,kids:0,kids_ages:"",budget:"",budget_currency:"INR",travel_date:"",end_date:"",notes:"",assigned_to:"",source:"",follow_up_date:"",follow_up_note:"" });
  };
  const del = id => { if (window.confirm("Delete this lead?")) { setLeads(p=>p.filter(l=>l.id!==id)); toast$("Lead deleted"); } };
  const updateStatus = (id, status) => setLeads(p=>p.map(l=>l.id===id?{...l,status}:l));
@@ -3945,8 +3947,21 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
   <SelectOrAdd value={form.destination} options={allDestinations} onChange={v=>setForm(p=>({...p,destination:v}))} onAddNew={addCustomDest} placeholder="— Select destination —" loading={refLoading && !allDestinations.length}/>
  </F>
  <F label="Adults"><Inp type="number" value={form.pax} onChange={fld("pax")} min={1}/></F>
- <F label="Kids"><Inp type="number" value={form.kids} onChange={fld("kids")} min={0}/></F>
- <F label="Budget (INR)"><Inp value={form.budget} onChange={fld("budget")} placeholder="e.g. 2,50,000"/></F>
+ <F label="Kids (count)">
+  <div style={{ display:"flex", gap:6 }}>
+   <Inp type="number" value={form.kids} onChange={e=>{ setForm(p=>({...p,kids:Number(e.target.value),kids_ages:Number(e.target.value)===0?"":p.kids_ages})); }} min={0} style={{ width:70 }}/>
+   {form.kids > 0 && <Inp value={form.kids_ages} onChange={fld("kids_ages")} placeholder={`Ages (e.g. ${Array.from({length:form.kids},(_,i)=>5+i*3).join(", ")})`} style={{ flex:1 }}/>}
+  </div>
+  {form.kids > 0 && <div style={{ fontSize:10, color:"#94A3B8", marginTop:3 }}>Enter age for each child, comma separated (up to 30)</div>}
+ </F>
+ <F label="Budget">
+  <div style={{ display:"flex", gap:6 }}>
+   <Sel value={form.budget_currency||"INR"} onChange={fld("budget_currency")} style={{ width:72 }}>
+    {BUDGET_CURRENCIES.map(c=><option key={c} value={c}>{c}</option>)}
+   </Sel>
+   <Inp value={form.budget} onChange={fld("budget")} placeholder="e.g. 250000" style={{ flex:1 }}/>
+  </div>
+ </F>
  <F label="Travel Date"><Inp type="date" value={form.travel_date} onChange={fld("travel_date")}/></F>
  <F label="End Date"><Inp type="date" value={form.end_date} onChange={fld("end_date")}/></F>
  {duration.days > 0 && (
@@ -3966,13 +3981,8 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
   {LEAD_SOURCES.map(s=><option key={s} value={s}>{s}</option>)}
  </Sel>
  </F>
- <F label="Budget Range">
- <Sel value={form.budget_range||""} onChange={fld("budget_range")}>
-  <option value="">— Select range —</option>
-  {BUDGET_RANGES.map(b=><option key={b} value={b}>{b}</option>)}
- </Sel>
- </F>
  <F label="Follow-up Date"><Inp type="date" value={form.follow_up_date||""} onChange={fld("follow_up_date")}/></F>
+ <F label="Follow-up Note"><Inp value={form.follow_up_note||""} onChange={fld("follow_up_note")} placeholder="e.g. Call to discuss options"/></F>
  </div>
  <F label="Notes / Requirements"><TA value={form.notes} onChange={fld("notes")} placeholder="Special requests, trip purpose, preferences…"/></F>
  <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
@@ -4000,7 +4010,10 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
   {!lead.source && <span style={{ color:"#CBD5E1", fontSize:11 }}>—</span>}
   {lead.assigned_to && <div style={{ fontSize:10, color:"#94a3b8", marginTop:2 }}>{lead.assigned_to}</div>}
  </td>
- <td style={{ padding:"10px 13px", color:"#334155", fontSize:12 }}>{lead.pax}A {lead.kids>0?`${lead.kids}K`:""}</td>
+ <td style={{ padding:"10px 13px", color:"#334155", fontSize:12 }}>
+  <div>{lead.pax} Adults{lead.kids>0?` + ${lead.kids} Kids`:""}</div>
+  {lead.kids>0 && lead.kids_ages && <div style={{ fontSize:10, color:"#64748B" }}>Ages: {lead.kids_ages}</div>}
+ </td>
  <td style={{ padding:"10px 13px", color:"#334155", fontSize:12 }}>
   {lead.travel_date}{lead.end_date ? ` → ${lead.end_date}` : ""}
   {lead.end_date && (() => {
@@ -4009,16 +4022,22 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
   })()}
  </td>
  <td style={{ padding:"10px 13px", fontSize:12 }}>
-  {lead.budget_range && <div style={{ color:"#FFB74D", fontWeight:600 }}>{lead.budget_range}</div>}
-  {lead.budget && <div style={{ color:"#94a3b8", fontSize:11 }}>₹{lead.budget}</div>}
+  {lead.budget ? <div style={{ color:"#334155", fontWeight:600 }}>{lead.budget_currency||"INR"} {Number(lead.budget).toLocaleString("en-IN") || lead.budget}</div> : <span style={{ color:"#CBD5E1" }}>—</span>}
  </td>
  <td style={{ padding:"10px 13px", fontSize:11 }}>
-  {lead.follow_up_date ? (
-   <span style={{ color: lead.follow_up_date < today() ? "#dc2626" : lead.follow_up_date === today() ? "#d97706" : "#16a34a", fontWeight: lead.follow_up_date <= today() ? 700 : 400 }}>
-    {lead.follow_up_date === today() ? "Today" : lead.follow_up_date}
-    {lead.follow_up_date < today() && " ⚠"}
-   </span>
-  ) : <span style={{ color:"#CBD5E1" }}>—</span>}
+  {lead.follow_up_date ? (() => {
+   const isOverdue = lead.follow_up_date < today();
+   const isToday = lead.follow_up_date === today();
+   const clr = isOverdue ? "#dc2626" : isToday ? "#d97706" : "#16a34a";
+   const bg  = isOverdue ? "#FEF2F2" : isToday ? "#FFFBEB" : "#F0FDF4";
+   const tip = lead.follow_up_note ? `${lead.follow_up_date}\n${lead.follow_up_note}` : lead.follow_up_date;
+   return (
+    <span title={tip} style={{ cursor:"help", display:"inline-flex", alignItems:"center", gap:4, background:bg, color:clr, fontWeight:700, borderRadius:5, padding:"2px 7px", border:`1px solid ${clr}33` }}>
+     <span style={{ width:7, height:7, borderRadius:"50%", background:clr, display:"inline-block", flexShrink:0 }}/>
+     {isToday ? "Today" : isOverdue ? lead.follow_up_date+" ⚠" : lead.follow_up_date}
+    </span>
+   );
+  })() : <span style={{ color:"#CBD5E1" }}>—</span>}
  </td>
  <td style={{ padding:"10px 13px" }}>
  <Sel value={lead.status} onChange={e=>updateStatus(lead.id,e.target.value)} style={{ padding:"3px 7px", fontSize:11, width:"auto" }}>
@@ -4047,6 +4066,7 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
     {/* Row 1: Stage pipeline */}
     <div style={{ display:"flex", gap:4, flexWrap:"wrap", alignItems:"center" }}>
      {leadItin ? previewBtn("itinerary", leadItin) : createBtn("itinerary","+ Itin")}
+     {!leadItin && onQuickItin && <Btn v="ghost" s={{ padding:"2px 7px", fontSize:10, color:"#15803D", border:"1px solid #86EFAC", background:"#F0FDF4" }} onClick={()=>onQuickItin(lead)} title="Quick Generate Itinerary">⚡ Quick</Btn>}
      {leadItin && !leadInv && createBtn("invoice","+ Invoice")}
      {leadInv  ? previewBtn("invoice", leadInv) : null}
      {leadInv && !leadVch && createBtn("voucher","+ Voucher")}
@@ -4061,7 +4081,7 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
      </button>
      <Btn v="ghost" s={{ padding:"2px 6px", fontSize:10, color:"#64748b" }} onClick={()=>setDocsModal(lead)} title="Lead documents">📎 Docs</Btn>
      <Btn v="ghost" s={{ padding:"2px 6px", fontSize:10, color:"#64748b" }} onClick={()=>onPickMethod(lead,"quote")} title="Send vendor email">Quote</Btn>
-     <Btn v="ghost" s={{ padding:"2px 6px", fontSize:10 }} onClick={()=>{ setShowAdd(true); setEditingId(lead.id); setForm({ name:lead.name||"", email:lead.email||"", phone:lead.phone||"", destination:lead.destination||"", pax:lead.pax||2, kids:lead.kids||0, budget:lead.budget||"", budget_range:lead.budget_range||"", travel_date:lead.travel_date||"", end_date:lead.end_date||"", notes:lead.notes||"", assigned_to:lead.assigned_to||"", source:lead.source||"", follow_up_date:lead.follow_up_date||"" }); window.scrollTo({ top:0, behavior:"smooth" }); }}>Edit</Btn>
+     <Btn v="ghost" s={{ padding:"2px 6px", fontSize:10 }} onClick={()=>{ setShowAdd(true); setEditingId(lead.id); setForm({ name:lead.name||"", email:lead.email||"", phone:lead.phone||"", destination:lead.destination||"", pax:lead.pax||2, kids:lead.kids||0, kids_ages:lead.kids_ages||"", budget:lead.budget||"", budget_currency:lead.budget_currency||"INR", travel_date:lead.travel_date||"", end_date:lead.end_date||"", notes:lead.notes||"", assigned_to:lead.assigned_to||"", source:lead.source||"", follow_up_date:lead.follow_up_date||"", follow_up_note:lead.follow_up_note||"" }); window.scrollTo({ top:0, behavior:"smooth" }); }}>Edit</Btn>
      <Btn v="ghost" s={{ padding:"2px 6px", fontSize:10, color:"#EF9A9A" }} onClick={()=>del(lead.id)}>✕</Btn>
     </div>
    </div>
@@ -7508,7 +7528,7 @@ const DEST_VENDOR_KEYS = {
  "Andaman Islands":              ["Andaman Islands","Andaman"],
 };
 
-function PageItinerary({ leads, itineraries, setItineraries, initData, setInitData, toast$, onRequestQuote, brand = {}, quotes = [], bizSettings = {}, setBizSettings, refData, refLoading, refreshRef, onPreview, vendors = [], mediaData = [], refreshMedia, onEmailItin, onWhatsAppItin }) {
+function PageItinerary({ leads, itineraries, setItineraries, initData, setInitData, toast$, onRequestQuote, brand = {}, quotes = [], bizSettings = {}, setBizSettings, refData, refLoading, refreshRef, onPreview, vendors = [], mediaData = [], refreshMedia, onEmailItin, onWhatsAppItin, companyProfile = {}, onEmailHtml }) {
  // Fetch special instructions directly (bypasses refData localStorage cache)
  const [siCatalog, setSiCatalog] = useState([]);
  useEffect(() => {
@@ -8066,9 +8086,6 @@ Rules:
        <input value={itinSearch} onChange={e=>setItinSearch(e.target.value)} placeholder="Search itineraries…"
         style={{ ...IS, padding:"7px 12px", fontSize:13, width:220 }}/>
       )}
-      <Btn v="secondary" icon="ai" onClick={() => setQuickModal({ lead_id: "", text: "", parsing: false })} s={{ background:"#F0FDF4", color:"#15803D", border:"1px solid #86EFAC" }}>
-       ⚡ Quick Generate
-      </Btn>
       <Btn v="primary" icon="itinerary" onClick={() => { setItin({ ...EMPTY_ITIN, id:`ITN${Date.now().toString().slice(-6)}` }); setView("edit"); setTab("overview"); }}>
        + New Itinerary
       </Btn>
@@ -8230,6 +8247,7 @@ Rules:
    {/* Header */}
    <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:14, flexWrap:"wrap" }}>
     <Btn v="ghost" icon="close" onClick={() => setView("list")} s={{ paddingLeft:0 }}>Back</Btn>
+    <Btn v="ghost" s={{ padding:"5px 10px", fontSize:12, color:"#15803D", border:"1px solid #86EFAC", background:"#F0FDF4" }} onClick={() => setQuickModal({ lead_id: itin.lead_id||"", text:"", parsing:false })} title="Switch to Quick Generate">⚡ Quick</Btn>
     <div style={{ flex:1 }}>
      <input
       value={itin.title}
@@ -8255,14 +8273,14 @@ Rules:
       {vrStatus.length > 0 && <span style={{ marginLeft:5, background:"#1A6B8A", color:"#fff", borderRadius:10, padding:"1px 6px", fontSize:10 }}>{vrStatus.length}</span>}
      </Btn>
     )}
-    {itin.lead_id && itineraries.some(x => x.id === itin.id) && (
+    {itineraries.some(x => x.id === itin.id) && (
      <div style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap" }}>
       <Btn v="success" icon="check" s={{ fontSize:12 }} onClick={() => saveItin("update")}>
        💾 Save
       </Btn>
-      <Btn v="secondary" s={{ fontSize:11, padding:"5px 10px" }} onClick={() => saveItin("newVersion")}>
+      {itin.lead_id && <Btn v="secondary" s={{ fontSize:11, padding:"5px 10px" }} onClick={() => saveItin("newVersion")}>
        + New Version
-      </Btn>
+      </Btn>}
      </div>
     )}
     <Btn v="ghost" icon="mapview" onClick={() => {
@@ -10212,138 +10230,181 @@ body{padding-bottom:80px}
   {quickModal && (() => {
    const qLead = leads.find(l => l.id === quickModal.lead_id);
    const parseAndGenerate = async () => {
-    if (!quickModal.text.trim()) { toast$("Paste vendor package details first", true); return; }
+    if (!quickModal.text.trim()) { toast$("Paste package details first", true); return; }
     if (!quickModal.lead_id) { toast$("Select a lead first", true); return; }
     setQuickModal(p => ({ ...p, parsing: true }));
     try {
      const lead = leads.find(l => l.id === quickModal.lead_id) || {};
-     const data = await askClaudeJSON(
-      `You are a travel itinerary parser. Parse the following vendor package details and return a structured JSON itinerary.
+     const co = companyProfile?.name || bizSettings?.company_name || "Safarnaama Holidays";
+     const pax = `${lead.pax||2} Adults${lead.kids?` + ${lead.kids} Children`:""}`;
+     const pd = bizSettings?.payment_details || {};
+     // Ask Claude ONLY for the content sections — no HTML/CSS boilerplate (saves ~2500 tokens, prevents truncation)
+     const contentHtml = await askClaude(
+      `You are formatting a travel itinerary. Output ONLY the HTML content sections below (no <html>, <head>, <style>, <body> tags — just the section divs).
 
-Lead details:
-- Name: ${lead.name || ""}
-- Destination: ${lead.destination || ""}
-- Travel dates: ${lead.travel_date || ""} to ${lead.end_date || ""}
-- Travelers: ${lead.pax || 2} adults, ${lead.kids || 0} children
+Customer: ${lead.name||"Guest"} | Destination: ${lead.destination||""} | Travel: ${lead.travel_date||""} to ${lead.end_date||""} | ${pax}
 
-Vendor package text:
+VENDOR PACKAGE DETAILS (preserve EVERY detail — all hotel options, optional tours, pricing, notes, terms):
 ${quickModal.text}
 
-Return ONLY a valid JSON object (no markdown, no code fences) with this exact structure:
-{
-  "title": "trip title",
-  "destination": "main destination city/country",
-  "highlights": ["3 short highlight strings"],
-  "hotels": [{"name":"","destination":"","check_in":"YYYY-MM-DD","check_out":"YYYY-MM-DD","room_type":"","meals":"","rating":4,"cost_per_night":0,"nights":1}],
-  "flights": [{"from":"","to":"","date":"YYYY-MM-DD","airline":"","flight_no":"","class":"Economy","cost":0}],
-  "inclusions": ["item1"],
-  "exclusions": ["item1"],
-  "days": [{"day":1,"date":"","title":"","location":"","hotel":"","activities":[{"time":"","type":"sightseeing","title":"","desc":"","cost":0}]}],
-  "selling_price": 0,
-  "notes": ""
-}
+Output HTML sections using ONLY these CSS classes (already defined in the template):
+- <div class="section"><h2 class="sec-head">Title</h2>...</div> — for each major section
+- <div class="day-card"><div class="day-num">Day 1</div><div class="day-body"><strong>Location</strong><p>Activities</p></div></div> — for each day
+- <table class="pkg-table"><thead><tr><th>...</th></tr></thead><tbody><tr><td>...</td></tr></tbody></table> — for tables (hotel options, pricing)
+- <ul class="inc-list"><li>item</li></ul> — for inclusions (✓ styled green)
+- <ul class="exc-list"><li>item</li></ul> — for exclusions (✗ styled red)
+- <div class="note-box">text</div> — for notes, important info, terms
+
+Sections to include (only those present in the input):
+1. Package Highlights / Overview (brief summary)
+2. Day-by-Day Itinerary (all days)
+3. Accommodation Options (if multiple options like Option 1/2/3, use a table)
+4. Inclusions
+5. Exclusions
+6. Optional Tours / Activities (if any — preserve all details and pricing)
+7. Package Pricing (if pricing info present — use table)
+8. Important Notes / Terms & Conditions (ALL remaining notes and special info)
 
 Rules:
-- Extract hotel names, room types, meal plans exactly as written in the package
-- If pricing is mentioned, store vendor cost in cost_per_night; set selling_price to 0 (user will set their own)
-- Activity types must be one of: sightseeing, flight, transfer, adventure, meal, leisure, hotel, shopping, other
-- If dates not specified, leave as empty string ""
-- Max 3 activities per day, keep descriptions under 15 words`,
-      "You are a travel package parser. Output ONLY a single raw JSON object. No markdown, no backticks, no explanation.",
-      4000
+- Preserve EVERY detail from the input — do not summarize or skip anything
+- If input has a comparison table (Option 1 vs 2 vs 3), render as <table class="pkg-table">
+- Output ONLY the HTML section divs. No DOCTYPE, no html/head/body tags, no inline styles.`,
+      "Output ONLY HTML section divs using the specified CSS classes. No DOCTYPE, no html/head/body/style tags, no inline styles, no markdown.",
+      8000
      );
-     const newId = `ITN${Date.now().toString().slice(-6)}`;
-     const newItin = {
-      ...EMPTY_ITIN,
-      ...data,
-      id: newId,
-      lead_id: lead.id,
-      lead_name: lead.name || "",
-      destination: data.destination || lead.destination || "",
-      start_date: data.hotels?.[0]?.check_in || lead.travel_date || "",
-      end_date: data.hotels?.[data.hotels.length-1]?.check_out || lead.end_date || "",
-      pax: lead.pax || 2,
-      kids: lead.kids || 0,
-      title: data.title || `${data.destination || lead.destination} Trip`,
-      highlights: data.highlights || [],
-      hotels: (data.hotels || []).map((h, i) => ({ ...h, id: `H${i}`, cost_per_night: Number(h.cost_per_night) || 0, nights: Number(h.nights) || 1, rating: Number(h.rating) || 4 })),
-      flights: (data.flights || []).map((f, i) => ({ ...f, id: `F${i}`, cost: Number(f.cost) || 0 })),
-      inclusions: data.inclusions || [],
-      exclusions: data.exclusions || [],
-      days: (data.days || []).map(d => ({
-       ...d,
-       day: Number(d.day),
-       activities: (d.activities || []).map((a, ai) => ({ ...a, id: `A${ai}`, cost: Number(a.cost) || 0, type: ACT_TYPES[a.type] ? a.type : "sightseeing" })),
-      })),
-      notes: data.notes || "",
-      selling_price: 0,
-     };
-     setItineraries(p => [newItin, ...p]);
-     setItin(newItin);
-     setView("edit");
-     setTab("days");
-     setQuickModal(null);
-     toast$("Itinerary generated! Review details and set your selling price.");
+     // Build the full document by wrapping content in our pre-built template
+     const cleanContent = contentHtml.replace(/^```html?\s*/i,"").replace(/```\s*$/,"").trim();
+     const accent = companyProfile?.primaryColor || "#1A4B7A";
+     const fullHtml = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Itinerary — ${lead.destination||"Trip"}</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Arial,Helvetica,sans-serif;background:#fff;color:#111;font-size:13px;line-height:1.6}
+.doc-wrap{max-width:820px;margin:0 auto;padding:0}
+.doc-header{background:${accent};color:#fff;padding:28px 32px;display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px}
+.doc-header .co-name{font-size:22px;font-weight:800;letter-spacing:.5px}
+.doc-header .co-sub{font-size:11px;opacity:.8;margin-top:3px}
+.doc-header .cust-box{text-align:right;font-size:12px;opacity:.9}
+.doc-header .cust-name{font-size:16px;font-weight:700;opacity:1}
+.doc-body{padding:24px 32px}
+.section{margin-bottom:28px}
+.sec-head{font-size:14px;font-weight:800;color:${accent};text-transform:uppercase;letter-spacing:.8px;border-bottom:2px solid ${accent}22;padding-bottom:6px;margin-bottom:14px}
+.day-card{display:flex;gap:14px;margin-bottom:12px;background:#F8FAFC;border-radius:8px;padding:12px 14px;border-left:3px solid #F97316}
+.day-num{background:#F97316;color:#fff;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:800;white-space:nowrap;height:fit-content;min-width:46px;text-align:center}
+.day-body{flex:1}
+.day-body strong{font-size:13px;color:#0F172A}
+.day-body p{margin-top:4px;color:#475569;font-size:12px}
+.pkg-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+.pkg-table th{background:${accent};color:#fff;padding:8px 10px;text-align:left;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px}
+.pkg-table td{padding:8px 10px;border-bottom:1px solid #E2E8F0;vertical-align:top}
+.pkg-table tr:nth-child(even) td{background:#F8FAFC}
+.inc-list,.exc-list{list-style:none;margin-top:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 16px}
+.inc-list li::before{content:"✓ ";color:#16A34A;font-weight:700}
+.exc-list li::before{content:"✗ ";color:#DC2626;font-weight:700}
+.note-box{background:#FFF7ED;border-left:3px solid #F97316;border-radius:4px;padding:10px 14px;font-size:12px;color:#374151;margin-top:8px}
+.pay-footer{background:#F1F5F9;border-radius:8px;padding:16px 20px;margin-top:32px;font-size:12px}
+.pay-footer h3{font-size:13px;font-weight:800;color:${accent};margin-bottom:10px}
+.pay-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px 20px}
+.pay-row{display:flex;flex-direction:column}
+.pay-label{font-size:10px;font-weight:700;color:#94A3B8;text-transform:uppercase;letter-spacing:.6px}
+.pay-val{font-weight:600;color:#0F172A}
+.doc-disclaimer{text-align:center;font-size:11px;color:#94A3B8;margin-top:16px;padding-top:12px;border-top:1px solid #E2E8F0}
+@media print{body{font-size:12px}.doc-wrap{max-width:100%}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}}
+</style></head><body>
+<div class="doc-wrap">
+<div class="doc-header">
+ <div><div class="co-name">${co}</div><div class="co-sub">${companyProfile?.address||""}</div><div class="co-sub">${companyProfile?.phone1||""} ${companyProfile?.phone2?"| "+companyProfile.phone2:""}</div></div>
+ <div class="cust-box"><div class="pay-label">Prepared for</div><div class="cust-name">${lead.name||"Guest"}</div><div>${lead.destination||""}</div><div>${lead.travel_date||""}${lead.end_date?" → "+lead.end_date:""}</div><div>${pax}</div></div>
+</div>
+<div class="doc-body">
+${cleanContent}
+${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Details</h3><div class="pay-grid">${pd.account_name?`<div class="pay-row"><span class="pay-label">Account Name</span><span class="pay-val">${pd.account_name}</span></div>`:""}${pd.bank_name?`<div class="pay-row"><span class="pay-label">Bank</span><span class="pay-val">${pd.bank_name}</span></div>`:""}${pd.account_number?`<div class="pay-row"><span class="pay-label">Account Number</span><span class="pay-val">${pd.account_number}</span></div>`:""}${pd.ifsc?`<div class="pay-row"><span class="pay-label">IFSC Code</span><span class="pay-val">${pd.ifsc}</span></div>`:""}${pd.branch?`<div class="pay-row"><span class="pay-label">Branch</span><span class="pay-val">${pd.branch}</span></div>`:""}${companyProfile?.email?`<div class="pay-row"><span class="pay-label">Email</span><span class="pay-val">${companyProfile.email}</span></div>`:""}</div></div>` : ""}
+<div class="doc-disclaimer">This itinerary is prepared exclusively for <strong>${lead.name||"you"}</strong> by <strong>${co}</strong>. All prices are subject to availability and confirmation.</div>
+</div></div></body></html>`;
+     setQuickModal(p => ({ ...p, parsing: false, html: fullHtml }));
     } catch(e) {
-     toast$("Parse error: " + e.message, true);
+     toast$("Generate error: " + e.message, true);
      setQuickModal(p => ({ ...p, parsing: false }));
     }
    };
+   const printQuick = () => {
+    const printScript = `<script>(function(){var t=Date.now();function go(){var ok=[].slice.call(document.querySelectorAll('img')).every(function(i){return i.complete;});if(ok||Date.now()-t>8000){window.print();}else{setTimeout(go,120);}}if(document.readyState==='complete'){setTimeout(go,200);}else{window.addEventListener('load',function(){setTimeout(go,200);});}}());<\/script>`;
+    const printCss = `<style>@media print{*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}}</style>`;
+    const printFull = quickModal.html.replace('</head>', printCss+'\n</head>').replace('</body>', printScript+'\n</body>');
+    const blob = new Blob([printFull], { type:"text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank");
+    setTimeout(() => URL.revokeObjectURL(url), 300000);
+   };
+   const emailQuick = () => {
+    const lead = leads.find(l => l.id === quickModal.lead_id) || {};
+    const dest = lead.destination || "Your Trip";
+    const co = companyProfile?.name || bizSettings?.company_name || "Safarnaama";
+    onEmailHtml && onEmailHtml(lead.email||"", lead.name||"", `Your Itinerary — ${dest} | ${co}`, quickModal.html);
+    setQuickModal(null);
+   };
    return (
     <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,.55)", zIndex:1200, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
-     <div style={{ background:"#fff", borderRadius:18, width:"100%", maxWidth:640, maxHeight:"90vh", overflow:"auto", boxShadow:"0 24px 64px rgba(0,0,0,.45)" }}>
-      <div style={{ padding:"20px 26px", borderBottom:"1px solid #E6ECF5", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+     <div style={{ background:"#fff", borderRadius:18, width:"100%", maxWidth: quickModal.html ? 820 : 640, maxHeight:"92vh", display:"flex", flexDirection:"column", boxShadow:"0 24px 64px rgba(0,0,0,.45)" }}>
+      {/* Header */}
+      <div style={{ padding:"18px 24px", borderBottom:"1px solid #E6ECF5", display:"flex", justifyContent:"space-between", alignItems:"center", flexShrink:0 }}>
        <div>
-        <div style={{ fontWeight:800, fontSize:17, color:"#0F172A" }}>⚡ Quick Generate Itinerary</div>
-        <div style={{ fontSize:12, color:"#64748B", marginTop:3 }}>Paste a vendor package, email, or any trip details — AI will structure it instantly</div>
+        <div style={{ fontWeight:800, fontSize:16, color:"#0F172A" }}>⚡ Quick Generate Itinerary</div>
+        <div style={{ fontSize:12, color:"#64748B", marginTop:2 }}>{quickModal.html ? "Review your itinerary — print or email directly" : "Paste vendor package or trip details — AI creates itinerary instantly, no images"}</div>
        </div>
        <button onClick={() => setQuickModal(null)} style={{ background:"none", border:"none", fontSize:22, color:"#94A3B8", cursor:"pointer", lineHeight:1 }}>×</button>
       </div>
-      <div style={{ padding:"22px 26px" }}>
-       {/* Lead selector */}
-       <div style={{ marginBottom:16 }}>
-        <label style={{ fontSize:12, fontWeight:700, color:"#374151", display:"block", marginBottom:6 }}>Lead (required)</label>
-        <select value={quickModal.lead_id} onChange={e => setQuickModal(p => ({ ...p, lead_id: e.target.value }))}
-         style={{ width:"100%", padding:"9px 12px", border:"1.5px solid #CBD5E1", borderRadius:8, fontSize:13, color:"#0F172A", background:"#fff", outline:"none" }}>
-         <option value="">— Select lead —</option>
-         {leads.map(l => <option key={l.id} value={l.id}>{l.name} · {l.destination}</option>)}
-        </select>
-        {qLead && (
-         <div style={{ marginTop:8, display:"flex", gap:12, fontSize:11, color:"#64748B", flexWrap:"wrap" }}>
-          <span>📍 {qLead.destination}</span>
-          <span>📅 {qLead.travel_date}{qLead.end_date ? " → "+qLead.end_date : ""}</span>
-          <span>👤 {qLead.pax} adults{qLead.kids ? ` + ${qLead.kids} kids` : ""}</span>
-         </div>
-        )}
-       </div>
 
-       {/* Package text area */}
-       <div style={{ marginBottom:20 }}>
-        <label style={{ fontSize:12, fontWeight:700, color:"#374151", display:"block", marginBottom:6 }}>
-         Vendor Package Details
-         <span style={{ fontWeight:400, color:"#94A3B8", marginLeft:6 }}>Paste email, PDF text, or type key details</span>
-        </label>
-        <textarea
-         value={quickModal.text}
-         onChange={e => setQuickModal(p => ({ ...p, text: e.target.value }))}
-         placeholder={`Paste vendor package details here…\n\nExample:\nHotel: Taj Exotica, Maldives — Water Villa, 4 nights, MAP plan, ₹28,000/night\nFlight: AI-192 BOM-MLE 15 Jan, Return AI-193 19 Jan, Economy\nInclusions: Return speedboat transfers, Daily breakfast & dinner, Snorkeling\nExclusions: Flights, Visa fees, Personal expenses`}
-         rows={10}
-         style={{ width:"100%", padding:"12px 14px", border:"1.5px solid #CBD5E1", borderRadius:10, fontSize:12, color:"#0F172A", resize:"vertical", outline:"none", lineHeight:1.6, fontFamily:"inherit", boxSizing:"border-box" }}
-        />
+      {/* Input step */}
+      {!quickModal.html && (
+       <div style={{ padding:"20px 24px", overflow:"auto", flex:1 }}>
+        <div style={{ marginBottom:14 }}>
+         <label style={{ fontSize:12, fontWeight:700, color:"#374151", display:"block", marginBottom:5 }}>Lead (required)</label>
+         <select value={quickModal.lead_id} onChange={e => setQuickModal(p => ({ ...p, lead_id: e.target.value }))}
+          style={{ width:"100%", padding:"9px 12px", border:"1.5px solid #CBD5E1", borderRadius:8, fontSize:13, color:"#0F172A", background:"#fff" }}>
+          <option value="">— Select lead —</option>
+          {leads.map(l => <option key={l.id} value={l.id}>{l.name} · {l.destination}</option>)}
+         </select>
+         {qLead && (
+          <div style={{ marginTop:6, display:"flex", gap:12, fontSize:11, color:"#64748B" }}>
+           <span>📍 {qLead.destination}</span>
+           <span>📅 {qLead.travel_date}{qLead.end_date?" → "+qLead.end_date:""}</span>
+           <span>👤 {qLead.pax} adults{qLead.kids?` + ${qLead.kids} kids`:""}</span>
+          </div>
+         )}
+        </div>
+        <div style={{ marginBottom:18 }}>
+         <label style={{ fontSize:12, fontWeight:700, color:"#374151", display:"block", marginBottom:5 }}>
+          Package Details <span style={{ fontWeight:400, color:"#94A3B8" }}>— paste email, PDF text, or type key info</span>
+         </label>
+         <textarea value={quickModal.text} onChange={e => setQuickModal(p => ({ ...p, text: e.target.value }))}
+          autoFocus
+          placeholder={"Paste vendor package details here…\n\nExample:\nHotel: Taj Exotica, Maldives — Water Villa, 4N, MAP, ₹28,000/night\nFlight: AI-192 BOM→MLE 15 Jan | Return AI-193 19 Jan, Economy\nInclusions: Speedboat transfers, Breakfast & dinner, Snorkeling\nExclusions: Flights, Visa, Personal expenses\nDay 1: Arrival, check-in, welcome dinner\nDay 2: Snorkeling, dolphin cruise\n..."}
+          rows={11} style={{ width:"100%", padding:"12px 14px", border:"1.5px solid #CBD5E1", borderRadius:10, fontSize:12, color:"#0F172A", resize:"vertical", lineHeight:1.6, fontFamily:"inherit", boxSizing:"border-box" }}/>
+        </div>
+        <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+         <button onClick={() => setQuickModal(null)} style={{ padding:"9px 20px", border:"1px solid #CBD5E1", borderRadius:8, background:"#fff", color:"#64748B", fontSize:13, cursor:"pointer", fontWeight:600 }}>Cancel</button>
+         <button onClick={parseAndGenerate} disabled={quickModal.parsing}
+          style={{ padding:"9px 24px", border:"none", borderRadius:8, background:quickModal.parsing?"#94A3B8":"#15803D", color:"#fff", fontSize:13, cursor:quickModal.parsing?"not-allowed":"pointer", fontWeight:700, display:"flex", alignItems:"center", gap:8 }}>
+          {quickModal.parsing
+           ? <><span style={{ width:14,height:14,border:"2px solid rgba(255,255,255,.4)",borderTopColor:"#fff",borderRadius:"50%",display:"inline-block",animation:"spin .8s linear infinite" }}/> Generating…</>
+           : "⚡ Generate Itinerary"}
+         </button>
+        </div>
        </div>
+      )}
 
-       <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
-        <button onClick={() => setQuickModal(null)} style={{ padding:"9px 20px", border:"1px solid #CBD5E1", borderRadius:8, background:"#fff", color:"#64748B", fontSize:13, cursor:"pointer", fontWeight:600 }}>
-         Cancel
-        </button>
-        <button onClick={parseAndGenerate} disabled={quickModal.parsing}
-         style={{ padding:"9px 24px", border:"none", borderRadius:8, background: quickModal.parsing ? "#94A3B8" : "#15803D", color:"#fff", fontSize:13, cursor: quickModal.parsing ? "not-allowed" : "pointer", fontWeight:700, display:"flex", alignItems:"center", gap:8 }}>
-         {quickModal.parsing ? (
-          <><span style={{ width:14, height:14, border:"2px solid rgba(255,255,255,.4)", borderTopColor:"#fff", borderRadius:"50%", display:"inline-block", animation:"spin .8s linear infinite" }}/> Parsing…</>
-         ) : "⚡ Parse & Generate"}
-        </button>
-       </div>
-      </div>
+      {/* Preview step */}
+      {quickModal.html && (
+       <>
+        <div style={{ flex:1, overflow:"auto", padding:"16px 20px" }}>
+         <PreviewFrame html={quickModal.html}/>
+        </div>
+        <div style={{ padding:"14px 24px", borderTop:"1px solid #E6ECF5", display:"flex", gap:10, justifyContent:"flex-end", flexShrink:0, flexWrap:"wrap" }}>
+         <button onClick={() => setQuickModal(p=>({...p, html:null}))} style={{ padding:"9px 18px", border:"1px solid #CBD5E1", borderRadius:8, background:"#fff", color:"#64748B", fontSize:13, cursor:"pointer", fontWeight:600 }}>← Edit Details</button>
+         <button onClick={emailQuick} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#1A6B8A", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>✉ Email to Lead</button>
+         <button onClick={printQuick} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#0F172A", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>🖨 Print / Save PDF</button>
+        </div>
+       </>
+      )}
      </div>
     </div>
    );
