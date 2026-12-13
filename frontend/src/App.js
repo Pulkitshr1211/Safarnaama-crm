@@ -6389,52 +6389,202 @@ const ACT_TYPES = {
  other:       { color:"#B0BEC5", bg:"#ECEFF1", label:"Other",         icon:"itinerary" },
 };
 
-// ── FAST CDN IMAGES — Picsum Photos (instant, CORS-OK, beautiful, no API key) ─
-// Destination seeds are fixed so the same destination always shows the same image.
-// Users override these with their own URLs via the media library.
-const DEST_SEEDS = {
- "Goa":                        "goa-ind-beach-101",
- "Kerala":                     "kerala-backwater-202",
- "Kashmir":                    "kashmir-mountain-303",
- "Rajasthan":                  "rajasthan-desert-404",
- "Himachal Pradesh":           "himachal-snow-505",
- "Andaman Islands":            "andaman-ocean-606",
- "Leh-Ladakh":                 "ladakh-valley-707",
- "Golden Triangle":            "golden-triangle-808",
- "Varanasi & Rishikesh":       "varanasi-ganga-909",
- "Darjeeling & Sikkim":        "darjeeling-tea-010",
- "Dubai":                      "dubai-skyline-111",
- "Singapore":                  "singapore-city-222",
- "Maldives":                   "maldives-lagoon-333",
- "Mauritius":                  "mauritius-island-444",
- "Sri Lanka":                  "srilanka-nature-555",
- "Bali":                       "bali-terrace-666",
- "Vietnam":                    "vietnam-halong-777",
- "Malaysia":                   "malaysia-city-888",
- "Thailand":                   "thailand-temple-999",
- "Turkey":                     "turkey-capadoc-100",
- "Europe - Paris & Switzerland":"paris-eiffel-101",
- "Europe - Greece":            "greece-santorini-202",
- "Europe - Italy":             "italy-rome-colosseum-303",
+// ── CURATED DESTINATION IMAGES (Unsplash, no API key needed) ─────────────────
+// Each entry: [bannerUrl, hotelUrl, ...dayUrls]
+// dayUrls cycle if there are more days than entries.
+const DEST_IMGS = {
+ "Goa": {
+  banner: "https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1555881400-74d7acaacd8b?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1467269204594-9661b134dd2b?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1559494007-9f5847c49d94?w=800&h=300&fit=crop&q=80"],
+ },
+ "Kerala": {
+  banner: "https://images.unsplash.com/photo-1602216056096-3b40cc0c9944?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1573843981267-be1ceefcc9b5?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1593693411515-c20261bcad6e?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1565073182887-6bcefbe225b1?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1540202404-a2f29016b523?w=800&h=300&fit=crop&q=80"],
+ },
+ "Kashmir": {
+  banner: "https://images.unsplash.com/photo-1566837945700-30057527ade0?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1605640840605-14ac1855827b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1548013146-72479768bada?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1593693411515-c20261bcad6e?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1573843981267-be1ceefcc9b5?w=800&h=300&fit=crop&q=80"],
+ },
+ "Rajasthan": {
+  banner: "https://images.unsplash.com/photo-1524492412937-b28074a5d7da?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1584464491033-06628f3a6b7b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1587474260584-136574528ed5?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?w=800&h=300&fit=crop&q=80"],
+ },
+ "Himachal Pradesh": {
+  banner: "https://images.unsplash.com/photo-1544735716-392fe2489ffa?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1626621341517-bbf3d9990a23?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1626621341517-bbf3d9990a23?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1566837945700-30057527ade0?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1548013146-72479768bada?w=800&h=300&fit=crop&q=80"],
+ },
+ "Andaman Islands": {
+  banner: "https://images.unsplash.com/photo-1559494007-9f5847c49d94?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1573843981267-be1ceefcc9b5?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1540202404-a2f29016b523?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1455156218388-5e61b526818b?w=800&h=300&fit=crop&q=80"],
+ },
+ "Leh-Ladakh": {
+  banner: "https://images.unsplash.com/photo-1626621341517-bbf3d9990a23?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1584464491033-06628f3a6b7b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1548013146-72479768bada?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1566837945700-30057527ade0?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1593693411515-c20261bcad6e?w=800&h=300&fit=crop&q=80"],
+ },
+ "Dubai": {
+  banner: "https://images.unsplash.com/photo-1512453979798-5ea266f8880c?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1543481124-b2b1cf5a2498?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1534430480872-3498386e7856?w=800&h=300&fit=crop&q=80"],
+ },
+ "Singapore": {
+  banner: "https://images.unsplash.com/photo-1525625293386-3f8f99389edd?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1555881400-74d7acaacd8b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1467269204594-9661b134dd2b?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?w=800&h=300&fit=crop&q=80"],
+ },
+ "Maldives": {
+  banner: "https://images.unsplash.com/photo-1540202404-a2f29016b523?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1573843981267-be1ceefcc9b5?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1455156218388-5e61b526818b?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1559494007-9f5847c49d94?w=800&h=300&fit=crop&q=80"],
+ },
+ "Mauritius": {
+  banner: "https://images.unsplash.com/photo-1455156218388-5e61b526818b?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1540202404-a2f29016b523?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1559494007-9f5847c49d94?w=800&h=300&fit=crop&q=80"],
+ },
+ "Sri Lanka": {
+  banner: "https://images.unsplash.com/photo-1593693411515-c20261bcad6e?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1573843981267-be1ceefcc9b5?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1565073182887-6bcefbe225b1?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1602216056096-3b40cc0c9944?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?w=800&h=300&fit=crop&q=80"],
+ },
+ "Bali": {
+  banner: "https://images.unsplash.com/photo-1537996194471-e657df975ab4?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1555881400-74d7acaacd8b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1518548419970-58e3b4079ab2?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1565073182887-6bcefbe225b1?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&h=300&fit=crop&q=80"],
+ },
+ "Thailand": {
+  banner: "https://images.unsplash.com/photo-1528181304800-259b08848526?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1534430480872-3498386e7856?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1467269204594-9661b134dd2b?w=800&h=300&fit=crop&q=80"],
+ },
+ "Vietnam": {
+  banner: "https://images.unsplash.com/photo-1528360983277-13d401cdc186?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1584464491033-06628f3a6b7b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1467269204594-9661b134dd2b?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1534430480872-3498386e7856?w=800&h=300&fit=crop&q=80"],
+ },
+ "Malaysia": {
+  banner: "https://images.unsplash.com/photo-1596422846543-75c6fc197f07?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1555881400-74d7acaacd8b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1525625293386-3f8f99389edd?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1467269204594-9661b134dd2b?w=800&h=300&fit=crop&q=80"],
+ },
+ "Turkey": {
+  banner: "https://images.unsplash.com/photo-1541432901042-2d8bd64b4a9b?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1534430480872-3498386e7856?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?w=800&h=300&fit=crop&q=80"],
+ },
+ "Europe - Paris & Switzerland": {
+  banner: "https://images.unsplash.com/photo-1467269204594-9661b134dd2b?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1555881400-74d7acaacd8b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1534430480872-3498386e7856?w=800&h=300&fit=crop&q=80"],
+ },
+ "Europe - Greece": {
+  banner: "https://images.unsplash.com/photo-1570077188670-e3a8d69ac5ff?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1534430480872-3498386e7856?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1467269204594-9661b134dd2b?w=800&h=300&fit=crop&q=80"],
+ },
+ "Europe - Italy": {
+  banner: "https://images.unsplash.com/photo-1515542622106-78bda8ba0e5b?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1584464491033-06628f3a6b7b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1534430480872-3498386e7856?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1467269204594-9661b134dd2b?w=800&h=300&fit=crop&q=80"],
+ },
+ "Golden Triangle": {
+  banner: "https://images.unsplash.com/photo-1587474260584-136574528ed5?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1584464491033-06628f3a6b7b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1524492412937-b28074a5d7da?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?w=800&h=300&fit=crop&q=80"],
+ },
+ "Varanasi & Rishikesh": {
+  banner: "https://images.unsplash.com/photo-1561361058-c24cecae35ca?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1587474260584-136574528ed5?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1524492412937-b28074a5d7da?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?w=800&h=300&fit=crop&q=80"],
+ },
+ "Darjeeling & Sikkim": {
+  banner: "https://images.unsplash.com/photo-1626621341517-bbf3d9990a23?w=900&h=400&fit=crop&q=80",
+  hotel:  "https://images.unsplash.com/photo-1573843981267-be1ceefcc9b5?w=800&h=400&fit=crop&q=80",
+  days:   ["https://images.unsplash.com/photo-1566837945700-30057527ade0?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1548013146-72479768bada?w=800&h=300&fit=crop&q=80",
+           "https://images.unsplash.com/photo-1593693411515-c20261bcad6e?w=800&h=300&fit=crop&q=80"],
+ },
+};
+// Generic fallback for unlisted destinations
+const _GENERIC_IMGS = {
+ banner: "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=900&h=400&fit=crop&q=80",
+ hotel:  "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&h=400&fit=crop&q=80",
+ days:   ["https://images.unsplash.com/photo-1467269204594-9661b134dd2b?w=800&h=300&fit=crop&q=80",
+          "https://images.unsplash.com/photo-1534430480872-3498386e7856?w=800&h=300&fit=crop&q=80",
+          "https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?w=800&h=300&fit=crop&q=80"],
+};
+// Look up by exact name first, then case-insensitive partial match
+const _destEntry = dest => {
+ if (!dest) return _GENERIC_IMGS;
+ const d = dest.trim();
+ if (DEST_IMGS[d]) return DEST_IMGS[d];
+ const lc = d.toLowerCase();
+ const key = Object.keys(DEST_IMGS).find(k => lc.includes(k.toLowerCase()) || k.toLowerCase().includes(lc));
+ return DEST_IMGS[key] || _GENERIC_IMGS;
 };
 
-// Returns a fast, stable Picsum CDN image URL for any seed string
+// Destination banner image
+const destImgUrl = (dest, w=800, h=500) => _destEntry(dest).banner;
+// Hotel image for a given destination
+const hotelImgUrl = (name, dest, w=800, h=400, idx=0) => _destEntry(dest).hotel;
+// Day image — cycles through the day array so each day gets a different photo
+const dayImgUrl = (dest, dayNum, w=800, h=280) => {
+ const days = _destEntry(dest).days;
+ return days[((dayNum||1) - 1) % days.length];
+};
+// Legacy — keep picsumUrl callable in case anything references it
 const picsumUrl = (seed, w, h) =>
  `https://picsum.photos/seed/${encodeURIComponent((seed||"travel").replace(/\s+/g,"-").toLowerCase())}/${w}/${h}`;
-
-// Destination-aware image — uses curated seed, falls back to dest name as seed
-const destImgUrl = (dest, w=800, h=500) =>
- picsumUrl(DEST_SEEDS[dest] || (dest||"travel").replace(/[^a-zA-Z0-9]/g,"-").replace(/-+/g,"-").toLowerCase(), w, h);
-
-// Hotel image — seeded from hotel name + index so each hotel gets a unique photo
-const hotelImgUrl = (name, dest, w=800, h=400, idx=0) =>
- picsumUrl(((name||(dest||"hotel")+idx||"hotel").replace(/[^a-zA-Z0-9]/g,"").toLowerCase().slice(0,24)||"hotel"+idx)+"stay", w, h);
-
-// Day image — appends day number to destination seed so each day gets a distinct photo
-const dayImgUrl = (dest, dayNum, w=800, h=280) => {
- const base = DEST_SEEDS[dest] || (dest||"travel").replace(/[^a-zA-Z0-9]/g,"-").replace(/-+/g,"-").toLowerCase();
- return picsumUrl(base + "-d" + (dayNum||1), w, h);
-};
 
 // Compress a File to a JPEG data URL (max width maxW, quality q)
 const compressImage = (file, maxW=960, q=0.82) => new Promise(resolve => {
