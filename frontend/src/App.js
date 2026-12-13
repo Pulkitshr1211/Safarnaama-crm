@@ -9648,7 +9648,7 @@ body{padding-bottom:80px}
             const dayDest = day.destination || itin.destination || "";
             const actOptions = activitiesFor(dayDest);
             const actCatalog = (refData?.activities_catalog||[]);
-            const actMediaOpts = mediaData.filter(m => m.type==="destination_photo" || m.type==="property_photo");
+            const actMediaOpts = mediaData.filter(m => (m.type==="destination_photo" || m.type==="property_photo") && !isPicsumUrl(m.url));
             return (
              <div key={actIdx} style={{ marginBottom:8, background:"#F8FAFB", border:"1px solid #E6ECF5", borderRadius:9, padding:"10px 12px" }}>
               {/* Row 1: thumbnail/icon | time | title | type | cost | × */}
@@ -9696,15 +9696,37 @@ body{padding-bottom:80px}
                  </button>
                 )}
                </div>
-               <div style={{ display:"flex", gap:5, alignItems:"center" }}>
-                {actMediaOpts.length > 0
-                 ? <select value={act.image_url||""} onChange={e=>updActivity(dayIdx,actIdx,"image_url",e.target.value)} style={{ background:"#FFFFFF", border:"1px solid #D5E1EE", borderRadius:7, padding:"5px 8px", fontSize:11, color:act.image_url?"#0F172A":"#94A3B8", maxWidth:200 }}>
-                    <option value="">— Activity image —</option>
-                    {actMediaOpts.map((m,mi)=><option key={mi} value={m.url}>{m.title}</option>)}
-                   </select>
-                 : <input value={act.image_url||""} onChange={e=>updActivity(dayIdx,actIdx,"image_url",e.target.value)} placeholder="Image URL" style={{ ...IS, padding:"5px 9px", fontSize:11, width:180 }}/>
-                }
-                {act.image_url && <button onClick={()=>updActivity(dayIdx,actIdx,"image_url","")} style={{ background:"none", border:"none", color:"#94A3B8", cursor:"pointer", fontSize:13, padding:0 }} title="Clear image">✕</button>}
+               <div style={{ display:"flex", gap:5, alignItems:"center", flexWrap:"wrap" }}>
+                {/* Small preview thumbnail if image is set */}
+                {realImgUrl(act.image_url) && (
+                 <img src={realImgUrl(act.image_url)} alt="act" style={{ width:40, height:40, objectFit:"cover", borderRadius:5, border:"1px solid #D5E1EE", flexShrink:0 }} onError={e=>e.target.style.display="none"}/>
+                )}
+                {/* Dropdown from real media library items */}
+                {actMediaOpts.length > 0 && (
+                 <select value={realImgUrl(act.image_url)||""} onChange={e=>updActivity(dayIdx,actIdx,"image_url",e.target.value)} style={{ background:"#FFFFFF", border:"1px solid #D5E1EE", borderRadius:7, padding:"5px 8px", fontSize:11, color:realImgUrl(act.image_url)?"#0F172A":"#94A3B8", maxWidth:160 }}>
+                  <option value="">— Library —</option>
+                  {actMediaOpts.map((m,mi)=><option key={mi} value={m.url}>{m.title}</option>)}
+                 </select>
+                )}
+                {/* Upload from laptop */}
+                <label title="Upload image from your laptop" style={{ background:"#EEF3F9", border:"1px solid #B3D1E8", borderRadius:6, color:"#1A6B8A", fontSize:11, padding:"4px 8px", cursor:"pointer", fontWeight:600, whiteSpace:"nowrap", display:"inline-flex", alignItems:"center", gap:3 }}>
+                 📁
+                 <input type="file" accept="image/*" style={{ display:"none" }} onChange={async e=>{
+                  const file=e.target.files?.[0]; if(!file) return;
+                  e.target.value="";
+                  const dataUrl = await compressImage(file, 800, 0.82);
+                  if (!dataUrl) return;
+                  updActivity(dayIdx, actIdx, "image_url", dataUrl);
+                  const saved = await saveUploadedMedia(dataUrl,{ title:(act.title||"Activity")+' Image', type:'destination_photo', destination:dayDest, category:'activity' });
+                  if (saved?.url && !saved.url.startsWith('data:')) {
+                   updActivity(dayIdx, actIdx, "image_url", saved.url);
+                   refreshMedia&&refreshMedia(true);
+                  }
+                 }}/>
+                </label>
+                {/* URL paste input */}
+                <input value={realImgUrl(act.image_url)&&!realImgUrl(act.image_url).startsWith("data:")?act.image_url:""} onChange={e=>updActivity(dayIdx,actIdx,"image_url",e.target.value)} placeholder="or paste URL" style={{ ...IS, padding:"5px 7px", fontSize:11, width:110 }}/>
+                {act.image_url && <button onClick={()=>updActivity(dayIdx,actIdx,"image_url","")} style={{ background:"none", border:"none", color:"#94A3B8", cursor:"pointer", fontSize:14, padding:0, flexShrink:0 }} title="Clear image">✕</button>}
                </div>
               </div>
              </div>
