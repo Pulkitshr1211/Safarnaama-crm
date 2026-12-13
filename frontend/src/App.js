@@ -7528,6 +7528,16 @@ const DEST_VENDOR_KEYS = {
  "Andaman Islands":              ["Andaman Islands","Andaman"],
 };
 
+const SLabel = ({ children }) => <div style={{ fontSize:12, fontWeight:600, color:"#374151", marginBottom:4 }}>{children}</div>;
+const SInput = ({ placeholder, value, onChange, type="text", style: sty={} }) => (
+ <input type={type} placeholder={placeholder} value={value} onChange={onChange}
+  style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, outline:"none", boxSizing:"border-box", ...sty }}/>
+);
+const STextarea = ({ placeholder, value, onChange, rows=3 }) => (
+ <textarea placeholder={placeholder} value={value} onChange={onChange} rows={rows}
+  style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, outline:"none", resize:"vertical", boxSizing:"border-box" }}/>
+);
+
 function PageItinerary({ leads, itineraries, setItineraries, initData, setInitData, toast$, onRequestQuote, brand = {}, quotes = [], bizSettings = {}, setBizSettings, refData, refLoading, refreshRef, onPreview, vendors = [], mediaData = [], refreshMedia, onEmailItin, onWhatsAppItin, companyProfile = {}, onEmailHtml }) {
  // Fetch special instructions directly (bypasses refData localStorage cache)
  const [siCatalog, setSiCatalog] = useState([]);
@@ -8320,16 +8330,6 @@ Rules:
   const addHotel = () => setSimpleData(p => ({ ...p, hotels: [...p.hotels, { name:"", nights:"", room_type:"", meals:"" }] }));
   const updHotel = (idx, field, val) => setSimpleData(p => ({ ...p, hotels: p.hotels.map((h,i) => i===idx ? { ...h, [field]:val } : h) }));
   const removeHotel = (idx) => setSimpleData(p => ({ ...p, hotels: p.hotels.filter((_,i) => i!==idx) }));
-
-  const SLabel = ({ children }) => <div style={{ fontSize:12, fontWeight:600, color:"#374151", marginBottom:4 }}>{children}</div>;
-  const SInput = ({ placeholder, value, onChange, type="text", style={} }) => (
-   <input type={type} placeholder={placeholder} value={value} onChange={onChange}
-    style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, outline:"none", boxSizing:"border-box", ...style }}/>
-  );
-  const STextarea = ({ placeholder, value, onChange, rows=3 }) => (
-   <textarea placeholder={placeholder} value={value} onChange={onChange} rows={rows}
-    style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, outline:"none", resize:"vertical", boxSizing:"border-box" }}/>
-  );
 
   return (
    <div style={{ display:"flex", flexDirection:"column", height:"calc(100vh - 96px)" }}>
