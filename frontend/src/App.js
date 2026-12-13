@@ -4841,7 +4841,10 @@ function PageChat({ leads, setLeads, quotes, setQuotes, invoices, addNotif, toas
  const [input, setInput] = useState("");
  const [thinking, setThinking] = useState(false);
  const endRef = useRef();
+ const inputRef = useRef(null);
  useEffect(() => { endRef.current?.scrollIntoView({ behavior:"smooth" }); }, [log]);
+ // Restore focus after every render so parent re-renders don't silently steal it
+ useEffect(() => { inputRef.current?.focus(); });
 
  const findLead = name => {
   if (!name) return null;
@@ -4998,6 +5001,7 @@ Return ONE of these JSON actions — no markdown, no extra text:
  {/* Input */}
  <div style={{ display:"flex", gap:9 }}>
  <input
+ ref={inputRef}
  value={input}
  onChange={e=>setInput(e.target.value)}
  onKeyDown={e=>{ if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); send(); } }}
