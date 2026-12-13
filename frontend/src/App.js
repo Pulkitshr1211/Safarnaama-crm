@@ -7646,18 +7646,44 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
   facebook:  brand.facebook  || "",
   whatsapp:  brand.whatsapp  || "",
  };
- const [view, setView] = useState("list"); // "list" | "edit"
+ const [view, setView] = useState("list"); // "list" | "edit" | "simple"
  const [itinSearch, setItinSearch] = useState("");
  const [itin, setItin] = useState(EMPTY_ITIN);
  const [tab, setTab] = useState("days");
  const [aiLoading, setAiLoading] = useState(false);
  const [imgErrors, setImgErrors] = useState({});
- const [vrModal, setVrModal] = useState(null); // vendor quote request modal
- const [vrStatus, setVrStatus] = useState([]); // employee-visible quote statuses for current lead
+ const [vrModal, setVrModal] = useState(null);
+ const [vrStatus, setVrStatus] = useState([]);
  const [vrSending, setVrSending] = useState(false);
  const [expandedGroups, setExpandedGroups] = useState({});
  const [saveMode, setSaveMode] = useState("update");
- const [quickModal, setQuickModal] = useState(null); // { lead_id, text, parsing }
+ const [quickModal, setQuickModal] = useState(null);
+ const [newItinModal, setNewItinModal] = useState(false);
+ const EMPTY_SIMPLE = { id:"", title:"", destination:"", start_date:"", end_date:"", pax:2, kids:0, lead_id:"", lead_name:"", hotels:[{ name:"", nights:"", room_type:"", meals:"" }], days:[], inclusions:"", exclusions:"", selling_price:"", notes:"", status:"Draft" };
+ const [simpleData, setSimpleData] = useState(EMPTY_SIMPLE);
+ const updS = (f, v) => setSimpleData(p => ({ ...p, [f]: v }));
+ const simpleToFull = (s) => ({
+  ...EMPTY_ITIN,
+  id: s.id || `ITN${Date.now().toString().slice(-6)}`,
+  title: s.title || `${s.destination} Itinerary`,
+  destination: s.destination, start_date: s.start_date, end_date: s.end_date,
+  pax: s.pax, kids: s.kids, lead_id: s.lead_id, lead_name: s.lead_name,
+  status: s.status || "Draft",
+  hotels: (s.hotels||[]).filter(h=>h.name).map((h,i) => ({ id:`H${i}`, name:h.name, destination:s.destination, check_in:s.start_date, check_out:s.end_date, room_type:h.room_type||"", meals:h.meals||"CP", rating:4, cost_per_night:0, nights:Number(h.nights)||1, image_url:"" })),
+  days: (s.days||[]).map(d => ({ day:d.day, date:d.date||"", title:d.location||`Day ${d.day}`, location:d.location||"", image_url:"", hotel:s.hotels?.[0]?.name||"", activities: d.activities.split('\n').map(l=>l.trim()).filter(Boolean).map((l,i)=>({ id:`A${i}`, type:"sightseeing", title:l, desc:"", time:"", cost:0 })) })),
+  inclusions: (s.inclusions||"").split('\n').map(l=>l.trim()).filter(Boolean),
+  exclusions: (s.exclusions||"").split('\n').map(l=>l.trim()).filter(Boolean),
+  selling_price: Number(s.selling_price)||0,
+  notes: s.notes||"",
+ });
+ const saveSimpleItin = () => {
+  if (!simpleData.destination.trim()) return toast$("Destination is required", true);
+  if (!simpleData.days.length) return toast$("Add at least one day", true);
+  const full = simpleToFull(simpleData);
+  setItineraries(p => { const ex = p.find(x=>x.id===full.id); return ex ? p.map(x=>x.id===full.id?full:x) : [full,...p]; });
+  toast$("Itinerary saved!");
+  setView("list");
+ };
  useEffect(() => { setSaveMode("update"); }, [itin.id]);
  const linkedLead = leads.find(l => l.id === itin.lead_id) || (itin.lead_id ? {
   id: itin.lead_id,
@@ -8075,6 +8101,7 @@ Rules:
    : groups;
 
   return (
+   <>
    <div>
     <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14, gap:12, flexWrap:"wrap" }}>
      <div>
@@ -8086,7 +8113,7 @@ Rules:
        <input value={itinSearch} onChange={e=>setItinSearch(e.target.value)} placeholder="Search itineraries…"
         style={{ ...IS, padding:"7px 12px", fontSize:13, width:220 }}/>
       )}
-      <Btn v="primary" icon="itinerary" onClick={() => { setItin({ ...EMPTY_ITIN, id:`ITN${Date.now().toString().slice(-6)}` }); setView("edit"); setTab("overview"); }}>
+      <Btn v="primary" icon="itinerary" onClick={() => setNewItinModal(true)}>
        + New Itinerary
       </Btn>
      </div>
@@ -8097,7 +8124,7 @@ Rules:
       <Icon name="itinerary" size={40}/>
       <div style={{ fontSize:16, fontWeight:600, color:"#334155", marginTop:12, marginBottom:6 }}>No itineraries yet</div>
       <div style={{ fontSize:13, color:"#64748B", marginBottom:18 }}>Create your first day-by-day travel plan with AI assistance</div>
-      <Btn v="primary" icon="itinerary" onClick={() => { setItin({ ...EMPTY_ITIN, id:`ITN${Date.now().toString().slice(-6)}` }); setView("edit"); setTab("overview"); }}>
+      <Btn v="primary" icon="itinerary" onClick={() => setNewItinModal(true)}>
        Create Itinerary
       </Btn>
      </div>
@@ -8231,6 +8258,226 @@ Rules:
       })}
      </div>
     )}
+   </div>
+
+   {/* ── MODE PICKER MODAL ─────────────────────────────────────────────── */}
+   {newItinModal && (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.45)", zIndex:1200, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }} onClick={() => setNewItinModal(false)}>
+     <div style={{ background:"#fff", borderRadius:20, padding:32, maxWidth:620, width:"100%", boxShadow:"0 24px 60px rgba(0,0,0,0.18)" }} onClick={e => e.stopPropagation()}>
+      <div style={{ textAlign:"center", marginBottom:28 }}>
+       <div style={{ fontSize:22, fontWeight:700, color:"#0F172A" }}>Create New Itinerary</div>
+       <div style={{ fontSize:13, color:"#64748B", marginTop:4 }}>Choose how you'd like to build it</div>
+      </div>
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14 }}>
+       {/* Quick Build */}
+       <div onClick={() => { setNewItinModal(false); setQuickModal({ lead_id:"", text:"", parsing:false }); }}
+        style={{ cursor:"pointer", border:"2px solid #E0E7FF", borderRadius:14, padding:20, textAlign:"center", transition:"all 0.15s", background:"#F5F3FF" }}
+        onMouseEnter={e => { e.currentTarget.style.borderColor="#6366F1"; e.currentTarget.style.boxShadow="0 4px 20px rgba(99,102,241,0.15)"; }}
+        onMouseLeave={e => { e.currentTarget.style.borderColor="#E0E7FF"; e.currentTarget.style.boxShadow="none"; }}>
+        <div style={{ fontSize:28, marginBottom:8 }}>⚡</div>
+        <div style={{ fontWeight:700, fontSize:14, color:"#4338CA", marginBottom:6 }}>Quick Build</div>
+        <div style={{ fontSize:12, color:"#6B7280", lineHeight:1.5 }}>Paste raw itinerary text — AI instantly formats it into a polished document</div>
+       </div>
+       {/* Simple Build */}
+       <div onClick={() => { setNewItinModal(false); setSimpleData({...EMPTY_SIMPLE, id:`ITN${Date.now().toString().slice(-6)}`}); setView("simple"); }}
+        style={{ cursor:"pointer", border:"2px solid #DCFCE7", borderRadius:14, padding:20, textAlign:"center", transition:"all 0.15s", background:"#F0FDF4" }}
+        onMouseEnter={e => { e.currentTarget.style.borderColor="#16A34A"; e.currentTarget.style.boxShadow="0 4px 20px rgba(22,163,74,0.15)"; }}
+        onMouseLeave={e => { e.currentTarget.style.borderColor="#DCFCE7"; e.currentTarget.style.boxShadow="none"; }}>
+        <div style={{ fontSize:28, marginBottom:8 }}>📋</div>
+        <div style={{ fontWeight:700, fontSize:14, color:"#15803D", marginBottom:6 }}>Simple Build</div>
+        <div style={{ fontSize:12, color:"#6B7280", lineHeight:1.5 }}>Fill a guided form — destination, hotels, day-wise activities. Fast and easy</div>
+       </div>
+       {/* Detailed Builder */}
+       <div onClick={() => { setNewItinModal(false); setItin({...EMPTY_ITIN, id:`ITN${Date.now().toString().slice(-6)}`}); setView("edit"); setTab("overview"); }}
+        style={{ cursor:"pointer", border:"2px solid #FEF3C7", borderRadius:14, padding:20, textAlign:"center", transition:"all 0.15s", background:"#FFFBEB" }}
+        onMouseEnter={e => { e.currentTarget.style.borderColor="#D97706"; e.currentTarget.style.boxShadow="0 4px 20px rgba(217,119,6,0.15)"; }}
+        onMouseLeave={e => { e.currentTarget.style.borderColor="#FEF3C7"; e.currentTarget.style.boxShadow="none"; }}>
+        <div style={{ fontSize:28, marginBottom:8 }}>🗂️</div>
+        <div style={{ fontWeight:700, fontSize:14, color:"#B45309", marginBottom:6 }}>Detailed Builder</div>
+        <div style={{ fontSize:12, color:"#6B7280", lineHeight:1.5 }}>Full control — tabs for flights, hotels, days, cost sheet, map & option 2</div>
+       </div>
+      </div>
+      <div style={{ textAlign:"center", marginTop:20 }}>
+       <button onClick={() => setNewItinModal(false)} style={{ background:"none", border:"none", color:"#9CA3AF", cursor:"pointer", fontSize:13 }}>Cancel</button>
+      </div>
+     </div>
+    </div>
+   )}
+   </>
+  );
+ }
+
+ // ══════════════════════════════════════════════════════════════════════════════
+ // SIMPLE BUILD VIEW
+ // ══════════════════════════════════════════════════════════════════════════════
+ if (view === "simple") {
+  const addSimpleDay = () => {
+   const dayNum = (simpleData.days.length || 0) + 1;
+   setSimpleData(p => ({ ...p, days: [...p.days, { day: dayNum, date:"", location:"", activities:"" }] }));
+  };
+  const updDay = (idx, field, val) => setSimpleData(p => ({ ...p, days: p.days.map((d,i) => i===idx ? { ...d, [field]:val } : d) }));
+  const removeDay = (idx) => setSimpleData(p => ({ ...p, days: p.days.filter((_,i) => i!==idx).map((d,i) => ({ ...d, day:i+1 })) }));
+  const addHotel = () => setSimpleData(p => ({ ...p, hotels: [...p.hotels, { name:"", nights:"", room_type:"", meals:"" }] }));
+  const updHotel = (idx, field, val) => setSimpleData(p => ({ ...p, hotels: p.hotels.map((h,i) => i===idx ? { ...h, [field]:val } : h) }));
+  const removeHotel = (idx) => setSimpleData(p => ({ ...p, hotels: p.hotels.filter((_,i) => i!==idx) }));
+
+  const SLabel = ({ children }) => <div style={{ fontSize:12, fontWeight:600, color:"#374151", marginBottom:4 }}>{children}</div>;
+  const SInput = ({ placeholder, value, onChange, type="text", style={} }) => (
+   <input type={type} placeholder={placeholder} value={value} onChange={onChange}
+    style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, outline:"none", boxSizing:"border-box", ...style }}/>
+  );
+  const STextarea = ({ placeholder, value, onChange, rows=3 }) => (
+   <textarea placeholder={placeholder} value={value} onChange={onChange} rows={rows}
+    style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, outline:"none", resize:"vertical", boxSizing:"border-box" }}/>
+  );
+
+  return (
+   <div style={{ display:"flex", flexDirection:"column", height:"calc(100vh - 96px)" }}>
+    {/* Header */}
+    <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:14, flexWrap:"wrap" }}>
+     <Btn v="ghost" icon="close" onClick={() => setView("list")} s={{ paddingLeft:0 }}>Back</Btn>
+     <div style={{ flex:1, fontSize:16, fontWeight:700, color:"#0F172A" }}>Simple Itinerary Builder</div>
+     <Btn v="primary" onClick={saveSimpleItin}>Save Itinerary</Btn>
+    </div>
+    {/* Body */}
+    <div style={{ flex:1, overflowY:"auto", paddingBottom:40 }}>
+     <div style={{ maxWidth:820, margin:"0 auto", display:"flex", flexDirection:"column", gap:16 }}>
+
+      {/* Basic Info */}
+      <div style={{ background:"#fff", borderRadius:14, padding:20, border:"1px solid #E5E7EB" }}>
+       <div style={{ fontSize:14, fontWeight:700, color:"#0F172A", marginBottom:14, borderBottom:"1px solid #F3F4F6", paddingBottom:8 }}>Basic Info</div>
+       <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
+        <div>
+         <SLabel>Title <span style={{ color:"#9CA3AF", fontWeight:400 }}>(optional)</span></SLabel>
+         <SInput placeholder="e.g. Kerala Family Holiday" value={simpleData.title} onChange={e=>updS("title",e.target.value)}/>
+        </div>
+        <div>
+         <SLabel>Destination *</SLabel>
+         <SInput placeholder="e.g. Kerala, India" value={simpleData.destination} onChange={e=>updS("destination",e.target.value)}/>
+        </div>
+        <div>
+         <SLabel>Start Date</SLabel>
+         <SInput type="date" value={simpleData.start_date} onChange={e=>updS("start_date",e.target.value)}/>
+        </div>
+        <div>
+         <SLabel>End Date</SLabel>
+         <SInput type="date" value={simpleData.end_date} onChange={e=>updS("end_date",e.target.value)}/>
+        </div>
+        <div>
+         <SLabel>Adults</SLabel>
+         <SInput type="number" placeholder="2" value={simpleData.pax||""} onChange={e=>updS("pax",Number(e.target.value))}/>
+        </div>
+        <div>
+         <SLabel>Kids</SLabel>
+         <SInput type="number" placeholder="0" value={simpleData.kids||""} onChange={e=>updS("kids",Number(e.target.value))}/>
+        </div>
+        <div>
+         <SLabel>Link to Lead <span style={{ color:"#9CA3AF", fontWeight:400 }}>(optional)</span></SLabel>
+         <select value={simpleData.lead_id} onChange={e => { const l=leads.find(x=>x.id===e.target.value); updS("lead_id",e.target.value); updS("lead_name",l?`${l.first_name} ${l.last_name}`:""); }}
+          style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, background:"#fff", outline:"none", boxSizing:"border-box" }}>
+          <option value="">— None —</option>
+          {leads.map(l => <option key={l.id} value={l.id}>{l.first_name} {l.last_name}</option>)}
+         </select>
+        </div>
+        <div>
+         <SLabel>Selling Price (₹)</SLabel>
+         <SInput type="number" placeholder="0" value={simpleData.selling_price||""} onChange={e=>updS("selling_price",e.target.value)}/>
+        </div>
+       </div>
+      </div>
+
+      {/* Hotels */}
+      <div style={{ background:"#fff", borderRadius:14, padding:20, border:"1px solid #E5E7EB" }}>
+       <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14, borderBottom:"1px solid #F3F4F6", paddingBottom:8 }}>
+        <div style={{ fontSize:14, fontWeight:700, color:"#0F172A" }}>Hotels / Accommodation</div>
+        <Btn v="ghost" s={{ padding:"4px 10px", fontSize:12 }} onClick={addHotel}>+ Add Hotel</Btn>
+       </div>
+       {simpleData.hotels.map((h, idx) => (
+        <div key={idx} style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr 1fr auto", gap:10, marginBottom:10, alignItems:"end" }}>
+         <div>
+          {idx===0 && <SLabel>Hotel Name</SLabel>}
+          <SInput placeholder="e.g. Taj Kumarakom" value={h.name} onChange={e=>updHotel(idx,"name",e.target.value)}/>
+         </div>
+         <div>
+          {idx===0 && <SLabel>Nights</SLabel>}
+          <SInput type="number" placeholder="2" value={h.nights} onChange={e=>updHotel(idx,"nights",e.target.value)}/>
+         </div>
+         <div>
+          {idx===0 && <SLabel>Room Type</SLabel>}
+          <SInput placeholder="Deluxe" value={h.room_type} onChange={e=>updHotel(idx,"room_type",e.target.value)}/>
+         </div>
+         <div>
+          {idx===0 && <SLabel>Meal Plan</SLabel>}
+          <select value={h.meals} onChange={e=>updHotel(idx,"meals",e.target.value)}
+           style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, background:"#fff", outline:"none", boxSizing:"border-box" }}>
+           <option value="">—</option>
+           {["CP","MAP","AP","EP","AI"].map(m=><option key={m} value={m}>{m}</option>)}
+          </select>
+         </div>
+         <div style={{ paddingBottom: idx===0 ? 0 : undefined }}>
+          {idx===0 && <SLabel>&nbsp;</SLabel>}
+          {simpleData.hotels.length > 1 && (
+           <button onClick={() => removeHotel(idx)} style={{ background:"none", border:"1px solid #FCA5A5", borderRadius:7, color:"#EF4444", cursor:"pointer", padding:"7px 10px", fontSize:12 }}>✕</button>
+          )}
+         </div>
+        </div>
+       ))}
+      </div>
+
+      {/* Days */}
+      <div style={{ background:"#fff", borderRadius:14, padding:20, border:"1px solid #E5E7EB" }}>
+       <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14, borderBottom:"1px solid #F3F4F6", paddingBottom:8 }}>
+        <div style={{ fontSize:14, fontWeight:700, color:"#0F172A" }}>Day-wise Itinerary *</div>
+        <Btn v="ghost" s={{ padding:"4px 10px", fontSize:12 }} onClick={addSimpleDay}>+ Add Day</Btn>
+       </div>
+       {simpleData.days.length === 0 && (
+        <div style={{ textAlign:"center", padding:"24px 0", color:"#9CA3AF", fontSize:13 }}>No days added yet. Click "+ Add Day" to begin.</div>
+       )}
+       {simpleData.days.map((d, idx) => (
+        <div key={idx} style={{ border:"1px solid #F3F4F6", borderRadius:10, padding:14, marginBottom:10, background:"#FAFAFA" }}>
+         <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:10 }}>
+          <div style={{ background:"#1E3A5F", color:"#fff", borderRadius:8, padding:"4px 10px", fontSize:12, fontWeight:700, whiteSpace:"nowrap" }}>Day {d.day}</div>
+          <div style={{ flex:1, display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+           <SInput placeholder="Location / City" value={d.location} onChange={e=>updDay(idx,"location",e.target.value)}/>
+           <SInput type="date" value={d.date} onChange={e=>updDay(idx,"date",e.target.value)}/>
+          </div>
+          {simpleData.days.length > 1 && (
+           <button onClick={() => removeDay(idx)} style={{ background:"none", border:"1px solid #FCA5A5", borderRadius:7, color:"#EF4444", cursor:"pointer", padding:"6px 10px", fontSize:12 }}>✕</button>
+          )}
+         </div>
+         <STextarea placeholder={"Activities (one per line):\nArrival at Cochin Airport\nCheck-in at hotel\nBackwater cruise – 3 hours\nEvening at Marine Drive"} value={d.activities} onChange={e=>updDay(idx,"activities",e.target.value)} rows={4}/>
+        </div>
+       ))}
+      </div>
+
+      {/* Inclusions / Exclusions */}
+      <div style={{ background:"#fff", borderRadius:14, padding:20, border:"1px solid #E5E7EB" }}>
+       <div style={{ fontSize:14, fontWeight:700, color:"#0F172A", marginBottom:14, borderBottom:"1px solid #F3F4F6", paddingBottom:8 }}>Inclusions & Exclusions</div>
+       <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
+        <div>
+         <SLabel>Inclusions <span style={{ color:"#9CA3AF", fontWeight:400 }}>(one per line)</span></SLabel>
+         <STextarea placeholder={"Accommodation on CP basis\nAirport transfers\nSightseeing as per itinerary\nAll taxes"} value={simpleData.inclusions} onChange={e=>updS("inclusions",e.target.value)} rows={5}/>
+        </div>
+        <div>
+         <SLabel>Exclusions <span style={{ color:"#9CA3AF", fontWeight:400 }}>(one per line)</span></SLabel>
+         <STextarea placeholder={"Airfare\nPersonal expenses\nEntry tickets\nMeals not mentioned"} value={simpleData.exclusions} onChange={e=>updS("exclusions",e.target.value)} rows={5}/>
+        </div>
+       </div>
+      </div>
+
+      {/* Notes */}
+      <div style={{ background:"#fff", borderRadius:14, padding:20, border:"1px solid #E5E7EB" }}>
+       <div style={{ fontSize:14, fontWeight:700, color:"#0F172A", marginBottom:14, borderBottom:"1px solid #F3F4F6", paddingBottom:8 }}>Notes</div>
+       <STextarea placeholder="Any special notes, terms, or instructions for the client…" value={simpleData.notes} onChange={e=>updS("notes",e.target.value)} rows={3}/>
+      </div>
+
+      {/* Save */}
+      <div style={{ display:"flex", justifyContent:"flex-end", gap:10, paddingTop:4 }}>
+       <Btn v="ghost" onClick={() => setView("list")}>Cancel</Btn>
+       <Btn v="primary" onClick={saveSimpleItin}>Save Itinerary</Btn>
+      </div>
+     </div>
+    </div>
    </div>
   );
  }
