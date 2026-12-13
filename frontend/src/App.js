@@ -7790,14 +7790,20 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
  };
  const allDestinations  = [...(refData?.destinations||[]), ...(bizSettings.custom_destinations||[])];
  // Look up best image URL from media library for a property/hotel
- const findHotelImg = (name, dest) =>
-  (name && mediaData.find(m => m.type==="property_photo" && m.vendor_name===name))?.url ||
-  (dest  && mediaData.find(m => m.type==="property_photo" && m.destination===dest && m.is_featured))?.url ||
-  (dest  && mediaData.find(m => m.type==="property_photo" && m.destination===dest))?.url || null;
- // Look up best destination photo from media library
- const findDestImg = dest =>
-  (dest && mediaData.find(m => m.type==="destination_photo" && m.destination===dest && m.is_featured))?.url ||
-  (dest && mediaData.find(m => m.type==="destination_photo" && m.destination===dest))?.url || null;
+ const findHotelImg = (name, dest) => {
+  const url =
+   (name && mediaData.find(m => m.type==="property_photo" && m.vendor_name===name && !isPicsumUrl(m.url)))?.url ||
+   (dest  && mediaData.find(m => m.type==="property_photo" && m.destination===dest && m.is_featured && !isPicsumUrl(m.url)))?.url ||
+   (dest  && mediaData.find(m => m.type==="property_photo" && m.destination===dest && !isPicsumUrl(m.url)))?.url || null;
+  return url;
+ };
+ // Look up best destination photo from media library (Picsum items excluded)
+ const findDestImg = dest => {
+  const url =
+   (dest && mediaData.find(m => m.type==="destination_photo" && m.destination===dest && m.is_featured && !isPicsumUrl(m.url)))?.url ||
+   (dest && mediaData.find(m => m.type==="destination_photo" && m.destination===dest && !isPicsumUrl(m.url)))?.url || null;
+  return url;
+ };
  // State for the per-hotel "add to media library" inline form
  // Key = hotel index; value = { open, title, url, category }
  const [addMediaState, setAddMediaState] = useState({});
@@ -8816,7 +8822,9 @@ Rules:
       const showBanner = day.show_banner !== false;
       const dayImg = showBanner ? (realImgUrl(day.image_url) || dayImgUrl(day.destination||itin.destination, day.day||di+1, 860, 200)) : null;
       const actsHtml = (day.activities||[]).map((a,ai) => {
-       const actImg = realImgUrl(a.image_url) || actImgUrl(a.type);
+       // Use uploaded image first; fall back to destination-based day photo so activities always show relevant location images
+       const dest = day.destination || itin.destination;
+       const actImg = realImgUrl(a.image_url) || dayImgUrl(dest, ai + 1, 200, 150);
        return `<div class="act">
         ${imgTag(
          actImg,
@@ -9397,8 +9405,8 @@ body{padding-bottom:80px}
        <div style={{ gridColumn:"1/-1" }}>
         <F label="Cover / Banner Image">
          {(()=>{
-          const coverImgs = mediaData.filter(m=>(m.type==="destination_photo"||m.type==="property_photo")&&m.destination===itin.destination);
-          const allCoverImgs = coverImgs.length>0 ? coverImgs : mediaData.filter(m=>m.type==="destination_photo"||m.type==="property_photo");
+          const coverImgs = mediaData.filter(m=>(m.type==="destination_photo"||m.type==="property_photo")&&m.destination===itin.destination&&!isPicsumUrl(m.url));
+          const allCoverImgs = coverImgs.length>0 ? coverImgs : mediaData.filter(m=>(m.type==="destination_photo"||m.type==="property_photo")&&!isPicsumUrl(m.url));
           const currentCover = realImgUrl(itin.cover_image_url) || destImgUrl(itin.destination, 800, 160);
           return (
            <>
@@ -9645,8 +9653,8 @@ body{padding-bottom:80px}
              <div key={actIdx} style={{ marginBottom:8, background:"#F8FAFB", border:"1px solid #E6ECF5", borderRadius:9, padding:"10px 12px" }}>
               {/* Row 1: thumbnail/icon | time | title | type | cost | × */}
               <div style={{ display:"flex", gap:7, alignItems:"center", marginBottom:7 }}>
-               {act.image_url
-                ? <img src={act.image_url} alt={act.title} style={{ width:54, height:54, objectFit:"cover", borderRadius:7, flexShrink:0 }} onError={e=>e.target.style.display="none"}/>
+               {realImgUrl(act.image_url)
+                ? <img src={realImgUrl(act.image_url)} alt={act.title} style={{ width:54, height:54, objectFit:"cover", borderRadius:7, flexShrink:0 }} onError={e=>e.target.style.display="none"}/>
                 : <div style={{ width:54, height:54, background:at.bg, color:at.color, borderRadius:7, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", flexShrink:0, gap:2 }}>
                    <Icon name={at.icon} size={20}/>
                    <div style={{ fontSize:9, fontWeight:700 }}>{at.label}</div>
