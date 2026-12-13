@@ -882,7 +882,8 @@ function genItinHTML(it, template, biz, profile) {
   };
   const _DEFAULT_COVER = "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=780&h=220&fit=crop&q=80";
   const _destKey = Object.keys(_TRAVEL_COVERS).find(k => (it.destination||"").toLowerCase().includes(k));
-  const coverUrl = realUrl(it.cover_image_url) || _TRAVEL_COVERS[_destKey] || _DEFAULT_COVER;
+  const _rawCover = realUrl(it.cover_image_url);
+  const coverUrl = (_rawCover && !_rawCover.includes("picsum.photos") ? _rawCover : null) || _TRAVEL_COVERS[_destKey] || _DEFAULT_COVER;
   const _coverLogo = co.logo
     ? `<img src="${co.logo}" alt="logo" style="height:40px;object-fit:contain;margin-bottom:5px;display:block"/>`
     : `<div style="font-size:20px;font-weight:900;color:#fff;letter-spacing:-0.5px;margin-bottom:3px">${co.name}</div>`;
@@ -6586,6 +6587,26 @@ const dayImgUrl = (dest, dayNum, w=800, h=280) => {
 const picsumUrl = (seed, w, h) =>
  `https://picsum.photos/seed/${encodeURIComponent((seed||"travel").replace(/\s+/g,"-").toLowerCase())}/${w}/${h}`;
 
+// Returns true if a URL is an old auto-generated Picsum URL (should be replaced with curated image)
+const isPicsumUrl = url => typeof url === "string" && url.includes("picsum.photos");
+
+// Curated activity thumbnail images by type (small, square-ish for inline cards)
+const ACT_IMG = {
+ flight:      "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=200&h=150&fit=crop&q=75",
+ transfer:    "https://images.unsplash.com/photo-1449965408869-eaa3f722e40d?w=200&h=150&fit=crop&q=75",
+ sightseeing: "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=200&h=150&fit=crop&q=75",
+ adventure:   "https://images.unsplash.com/photo-1551632811-561732d1e306?w=200&h=150&fit=crop&q=75",
+ meal:        "https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=200&h=150&fit=crop&q=75",
+ leisure:     "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=200&h=150&fit=crop&q=75",
+ hotel:       "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=200&h=150&fit=crop&q=75",
+ shopping:    "https://images.unsplash.com/photo-1483985988355-763728e1935b?w=200&h=150&fit=crop&q=75",
+ other:       "https://images.unsplash.com/photo-1467269204594-9661b134dd2b?w=200&h=150&fit=crop&q=75",
+};
+const actImgUrl = type => ACT_IMG[type] || ACT_IMG.other;
+
+// Return url if it's a real (non-Picsum) URL, else null — so callers can fall through to curated images
+const realImgUrl = url => (url && !isPicsumUrl(url)) ? url : null;
+
 // Compress a File to a JPEG data URL (max width maxW, quality q)
 const compressImage = (file, maxW=960, q=0.82) => new Promise(resolve => {
  const objUrl = URL.createObjectURL(file);
@@ -8770,8 +8791,8 @@ Rules:
       ${hotels.map((h,hi)=>`
        <div class="hotel-card">
         ${imgTag(
-        h.image_url || hotelImgUrl(h.name, h.destination, 860, 200, hi),
-        h.image_url || hotelImgUrl((h.name||"hotel")+"alt", h.destination, 860, 200, hi),
+        realImgUrl(h.image_url) || hotelImgUrl(h.name, h.destination, 860, 200, hi),
+        realImgUrl(h.image_url) || hotelImgUrl((h.name||"hotel")+"alt", h.destination, 860, 200, hi),
         "hotel-img",
         h.name
         )}
@@ -8793,13 +8814,13 @@ Rules:
        : renderHotelCards(itin.hotels, "🏨 Accommodation", true);
      const daysHtml = itin.days.map((day,di) => {
       const showBanner = day.show_banner !== false;
-      const dayImg = showBanner ? (day.image_url || dayImgUrl(day.destination||itin.destination, day.day||di+1, 860, 200)) : null;
+      const dayImg = showBanner ? (realImgUrl(day.image_url) || dayImgUrl(day.destination||itin.destination, day.day||di+1, 860, 200)) : null;
       const actsHtml = (day.activities||[]).map((a,ai) => {
-       const actImg = a.image_url || picsumUrl((a.type||"activity").replace(/[^a-zA-Z0-9]/g,"").toLowerCase().slice(0,20)+(di*10+ai), 100, 75);
+       const actImg = realImgUrl(a.image_url) || actImgUrl(a.type);
        return `<div class="act">
         ${imgTag(
          actImg,
-         a.image_url || picsumUrl((a.type||"activity").replace(/[^a-zA-Z0-9]/g,"").toLowerCase().slice(0,20)+(di*10+ai)+"alt", 100, 75),
+         actImg,
          "act-img",
          a.title
         )}
@@ -8812,7 +8833,7 @@ Rules:
       const dayHeaderHtml = showBanner
        ? `<div class="day-img-wrap">${imgTag(
            dayImg,
-           day.image_url || dayImgUrl(day.destination||itin.destination, (day.day||di+1)+99, 860, 210),
+           realImgUrl(day.image_url) || dayImgUrl(day.destination||itin.destination, (day.day||di+1)+99, 860, 210),
            "day-img",
            day.location || "day image"
           )}<div class="day-overlay"><div class="day-num-badge"><span class="day-num">Day<\/span><span class="day-num-n">${day.day}<\/span><\/div><div class="day-text"><div class="day-title-ov">${day.title}<\/div><div class="day-loc-ov">📍 ${day.location}${day.date?" &nbsp;·&nbsp; "+day.date:""}<\/div><\/div><\/div><\/div>`
@@ -9378,7 +9399,7 @@ body{padding-bottom:80px}
          {(()=>{
           const coverImgs = mediaData.filter(m=>(m.type==="destination_photo"||m.type==="property_photo")&&m.destination===itin.destination);
           const allCoverImgs = coverImgs.length>0 ? coverImgs : mediaData.filter(m=>m.type==="destination_photo"||m.type==="property_photo");
-          const currentCover = itin.cover_image_url || destImgUrl(itin.destination, 800, 160);
+          const currentCover = realImgUrl(itin.cover_image_url) || destImgUrl(itin.destination, 800, 160);
           return (
            <>
             {/* Always-visible preview */}
@@ -9456,7 +9477,7 @@ body{padding-bottom:80px}
        const bannerHidden = day.show_banner === false;
        const imgSrc = bannerHidden || imgErrors[dayIdx]
         ? null
-        : (day.image_url || dayImgUrl(day.destination || itin.destination, day.day || dayIdx+1, 800, 280));
+        : (realImgUrl(day.image_url) || dayImgUrl(day.destination || itin.destination, day.day || dayIdx+1, 800, 280));
        return (
         <div key={dayIdx} style={{ background:"#FFFFFF", border:"1px solid #E6ECF5", borderRadius:14, marginBottom:16, overflow:"hidden" }}>
          {/* Day image */}
@@ -9774,8 +9795,8 @@ body{padding-bottom:80px}
        </div>
       )}
       {itin.hotels.map((h, idx) => {
-       const hotelPrimary = h.image_url || hotelImgUrl(h.name, itin.destination || h.destination, 1000, 280, idx);
-       const hotelFallback = h.image_url || hotelImgUrl((h.name||"hotel")+"alt", itin.destination || h.destination, 1000, 280, idx);
+       const hotelPrimary = realImgUrl(h.image_url) || hotelImgUrl(h.name, itin.destination || h.destination, 1000, 280, idx);
+       const hotelFallback = realImgUrl(h.image_url) || hotelImgUrl((h.name||"hotel")+"alt", itin.destination || h.destination, 1000, 280, idx);
        return (
         <div key={idx} style={{ background:"#FFFFFF", border:"1px solid #E6ECF5", borderRadius:12, overflow:"hidden", marginBottom:12 }}>
          <div style={{ height:140, position:"relative", background:"#E6ECF5" }}>
@@ -9915,7 +9936,7 @@ body{padding-bottom:80px}
              const byDest = mediaData.filter(m=>(m.type==="property_photo"||m.type==="destination_photo")&&m.destination===mediaKey);
              const hotelImgs = byDest.length>0 ? byDest : mediaData.filter(m=>m.type==="property_photo"||m.type==="destination_photo");
              const am = addMediaState[idx] || {};
-             const currentHotelImg = h.image_url || hotelImgUrl(h.name, itin.destination||h.destination, 860, 180, idx);
+             const currentHotelImg = realImgUrl(h.image_url) || hotelImgUrl(h.name, itin.destination||h.destination, 860, 180, idx);
              return (
               <div style={{ marginTop:10, borderTop:"1px solid #E6ECF5", paddingTop:10 }}>
                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6 }}>
@@ -10342,8 +10363,8 @@ body{padding-bottom:80px}
               {h.image_url && <button onClick={()=>updOption2Hotel(idx,"image_url","")} style={{ background:"#FEE2E2", border:"1px solid #FECACA", borderRadius:6, color:"#B91C1C", fontSize:10, padding:"2px 8px", cursor:"pointer" }}>✕ Clear</button>}
              </div>
              <div style={{ position:"relative", height:90, borderRadius:8, overflow:"hidden", background:"#E6ECF5", marginBottom:8 }}>
-              <img src={h.image_url || hotelImgUrl(h.name, o2Dest, 860, 180, idx+100)} alt="hotel" style={{ width:"100%", height:"100%", objectFit:"cover", display:"block" }} onError={e=>e.currentTarget.style.opacity="0"}/>
-              {h.image_url && <div style={{ position:"absolute", bottom:4, left:7, background:"rgba(0,0,0,.5)", color:"#fff", fontSize:9, padding:"2px 6px", borderRadius:4 }}>Custom ✓</div>}
+              <img src={realImgUrl(h.image_url) || hotelImgUrl(h.name, o2Dest, 860, 180, idx+100)} alt="hotel" style={{ width:"100%", height:"100%", objectFit:"cover", display:"block" }} onError={e=>e.currentTarget.style.opacity="0"}/>
+              {realImgUrl(h.image_url) && <div style={{ position:"absolute", bottom:4, left:7, background:"rgba(0,0,0,.5)", color:"#fff", fontSize:9, padding:"2px 6px", borderRadius:4 }}>Custom ✓</div>}
              </div>
              <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>
               <select value={h.image_url||""} onChange={e=>updOption2Hotel(idx,"image_url",e.target.value)}
@@ -10548,7 +10569,7 @@ body{padding-bottom:80px}
             <div style={{ fontSize:28, fontWeight:900, lineHeight:1 }}>{day.day}</div>
            </div>
            <img
-            src={day.image_url || dayImgUrl(day.destination||itin.destination, day.day||di+1, 200, 90)}
+            src={realImgUrl(day.image_url) || dayImgUrl(day.destination||itin.destination, day.day||di+1, 200, 90)}
             alt={day.location}
             style={{ width:120, height:90, objectFit:"cover", flexShrink:0 }}
             onError={e => e.target.style.display="none"}
