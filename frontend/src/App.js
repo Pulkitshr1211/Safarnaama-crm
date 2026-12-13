@@ -326,6 +326,27 @@ const getPortalConfig = id => {
 };
 // Builds the full launch URL for a portal
 const portalURL = id => `${window.location.origin}${window.location.pathname}?portal=${id}`;
+// ─── MEDIA UPLOAD UTILITY ─────────────────────────────────────────────────────
+// Uploads a data URI (base64 image) to Supabase Storage via the backend.
+// Returns the public URL string, or null on failure.
+async function uploadMedia(dataUri, folder = "misc") {
+ try {
+  const [header, b64] = dataUri.split(",");
+  const mime = (header.match(/:(.*?);/) || [])[1] || "image/jpeg";
+  const bytes = atob(b64);
+  const arr = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
+  const ext = mime.split("/")[1]?.replace("jpeg", "jpg") || "jpg";
+  const file = new File([arr], `upload.${ext}`, { type: mime });
+  const form = new FormData();
+  form.append("file", file);
+  form.append("folder", folder);
+  const res = await fetch("/api/media/upload", { method: "POST", body: form });
+  if (!res.ok) return null;
+  const { url } = await res.json();
+  return url || null;
+ } catch { return null; }
+}
 // ─── SEED DATA ────────────────────────────────────────────────────────────────
 const SEED_LEADS = [
  { id:"L001", name:"Rajesh Sharma", email:"rajesh@gmail.com", phone:"9876543210", destination:"Maldives", pax:2, kids:0, budget:"1,50,000", travel_date:"2026-07-15", end_date:"2026-07-18", status:"New", notes:"Honeymoon trip", assigned_to:"Priya", created_at: today() },
@@ -1115,6 +1136,22 @@ const [mediaData, , refreshMedia]       = useRefData(K("media_data"), "/api/medi
  useEffect(() => {
   document.documentElement.setAttribute("data-theme", themeMode);
  }, [themeMode]);
+ // Fetch tenant branding from server on mount (white-label subdomains get their own branding)
+ useEffect(() => {
+  if (activePortal) return; // portal mode uses local config
+  fetch("/api/tenants/current").then(r => r.ok ? r.json() : null).then(tenant => {
+   if (!tenant?.branding) return;
+   const b = tenant.branding;
+   setCompanyProfile(p => ({
+    ...p,
+    ...(b.name        && !p.name        ? { name: b.name }               : {}),
+    ...(b.logo_url    && !p.logo        ? { logo: b.logo_url }            : {}),
+    ...(b.primaryColor && !p.primaryColor ? { primaryColor: b.primaryColor } : {}),
+    ...(b.tagline     && !p.tagline     ? { tagline: b.tagline }          : {}),
+    ...(b.email       && !p.email       ? { email: b.email }              : {}),
+   }));
+  }).catch(() => {});
+ }, []); // eslint-disable-line react-hooks/exhaustive-deps
  const [modal, setModal] = useState(null); // { type, lead, data }
  const [emailDocModal, setEmailDocModal] = useState(null); // { to, leadName, subject, note, html }
  const [waItinModal, setWaItinModal]   = useState(null); // { itin, lead }

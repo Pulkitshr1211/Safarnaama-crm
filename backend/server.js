@@ -74,6 +74,58 @@ function dbMock() {
 const db = {
  from: tbl => supabase ? supabase.from(tbl) : dbMock(),
 };
+
+// ─── TENANT SYSTEM ────────────────────────────────────────────────────────────
+const _tenantCache = new Map(); // tenantId → { tenant, expiresAt }
+const TENANT_TTL   = 5 * 60 * 1000; // 5-minute cache
+
+async function getTenantById(id) {
+ const cached = _tenantCache.get(id);
+ if (cached && Date.now() < cached.expiresAt) return cached.tenant;
+ if (!supabase) return { id, name: id, subdomain: id, status: "active" };
+ const { data } = await supabase.from("tenants").select("*").eq("id", id).single();
+ if (data) _tenantCache.set(id, { tenant: data, expiresAt: Date.now() + TENANT_TTL });
+ return data || { id, name: id, subdomain: id, status: "active" };
+}
+
+async function getTenantFromHost(host) {
+ if (!host) return "safarnaama";
+ const h = host.replace(/:\d+$/, "").toLowerCase();
+ if (h === "localhost" || /^\d+\.\d+\.\d+\.\d+$/.test(h)) return "safarnaama";
+ if (!supabase) return "safarnaama";
+ // Check in-memory cache first
+ for (const [id, entry] of _tenantCache) {
+  if (Date.now() > entry.expiresAt) { _tenantCache.delete(id); continue; }
+  const t = entry.tenant;
+  if (t.custom_domain === h) return id;
+  if (h === t.subdomain + ".safarnaamacrm.com" || h === t.subdomain + ".safarnaamaholidays.com") return id;
+ }
+ // DB lookup by custom domain
+ const { data: byDomain } = await supabase.from("tenants").select("*").eq("custom_domain", h).single();
+ if (byDomain) { _tenantCache.set(byDomain.id, { tenant: byDomain, expiresAt: Date.now() + TENANT_TTL }); return byDomain.id; }
+ // DB lookup by subdomain
+ const sub = h.split(".")[0];
+ const { data: bySub } = await supabase.from("tenants").select("*").eq("subdomain", sub).single();
+ if (bySub) { _tenantCache.set(bySub.id, { tenant: bySub, expiresAt: Date.now() + TENANT_TTL }); return bySub.id; }
+ return "safarnaama";
+}
+
+// ─── MEDIA STORAGE ────────────────────────────────────────────────────────────
+const MEDIA_BUCKET = "crm-media";
+async function ensureMediaBucket() {
+ if (!supabase) return;
+ try {
+  const { data: buckets } = await supabase.storage.listBuckets();
+  if (!buckets?.find(b => b.name === MEDIA_BUCKET)) {
+   const { error } = await supabase.storage.createBucket(MEDIA_BUCKET, {
+    public: true, allowedMimeTypes: ["image/*"], fileSizeLimit: 5 * 1024 * 1024
+   });
+   if (error) console.warn("⚠ media bucket create:", error.message);
+   else console.log("✅ Created storage bucket:", MEDIA_BUCKET);
+  }
+ } catch (e) { console.warn("⚠ ensureMediaBucket:", e.message); }
+}
+
 // Wraps multer middleware so file-upload errors return JSON instead of HTML
 const withUpload = (multerMiddleware) => (req, res, next) => {
  multerMiddleware(req, res, (err) => {
@@ -85,6 +137,12 @@ const withUpload = (multerMiddleware) => (req, res, next) => {
 app.use(cors({ origin: process.env.FRONTEND_URL || "*" }));
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+
+// Tenant identification — reads Host header, sets req.tenantId on every request
+app.use(async (req, _res, next) => {
+ req.tenantId = await getTenantFromHost(req.headers.host).catch(() => "safarnaama");
+ next();
+});
 // ─── SERVE REACT BUILD ───────────────────────────────────────────────────────
 // Railway build copies frontend/build → backend/public (always present in prod).
 // Local dev uses ../frontend/build. Falls back gracefully if neither exists.
@@ -541,24 +599,24 @@ function sanitizeLead(obj) {
 }
 
 app.get("/api/leads", async (req, res) => {
- const { data, error } = await db.from("leads").select("*").order("created_at", { ascending: false });
+ const { data, error } = await db.from("leads").select("*").eq("tenant_id", req.tenantId).order("created_at", { ascending: false });
  if (error) return res.status(500).json({ error: error.message });
  res.json(data);
 });
 app.post("/api/leads", async (req, res) => {
- const lead = sanitizeLead({ id: genId("L"), ...req.body, status: req.body.status || "New", created_at: new Date() });
+ const lead = sanitizeLead({ id: genId("L"), ...req.body, tenant_id: req.tenantId, status: req.body.status || "New", created_at: new Date() });
  const { data, error } = await db.from("leads").insert(lead).select().single();
  if (error) { console.error("[leads POST]", error.message, lead); return res.status(400).json({ error: error.message }); }
  await notify(`New lead created: ${lead.name} — ${lead.destination}`, "lead");
  res.status(201).json(data);
 });
 app.patch("/api/leads/:id", async (req, res) => {
- const { data, error } = await db.from("leads").update(sanitizeLead(req.body)).eq("id", req.params.id).select().single();
+ const { data, error } = await db.from("leads").update(sanitizeLead(req.body)).eq("id", req.params.id).eq("tenant_id", req.tenantId).select().single();
  if (error) { console.error("[leads PATCH]", error.message); return res.status(400).json({ error: error.message }); }
  res.json(data);
 });
 app.delete("/api/leads/:id", async (req, res) => {
- const { error } = await db.from("leads").delete().eq("id", req.params.id);
+ const { error } = await db.from("leads").delete().eq("id", req.params.id).eq("tenant_id", req.tenantId);
  if (error) return res.status(400).json({ error: error.message });
  res.json({ success: true });
 });
@@ -587,25 +645,25 @@ app.post("/api/import/leads", withUpload(upload.single("doc")), async (req, res)
 // VENDORS
 // ────────────────────────────────────────────────────────────────────────────
 app.get("/api/vendors", async (req, res) => {
- const { data, error } = await db.from("vendors").select("*, vendor_packages(*)").order("name");
+ const { data, error } = await db.from("vendors").select("*, vendor_packages(*)").eq("tenant_id", req.tenantId).order("name");
  if (error) return res.status(500).json({ error: error.message });
  res.json(data);
 });
 app.post("/api/vendors", async (req, res) => {
- const vendor = { id: genId("V"), ...req.body, status: req.body.status || "Active" };
+ const vendor = { id: genId("V"), ...req.body, tenant_id: req.tenantId, status: req.body.status || "Active" };
  const { data, error } = await db.from("vendors").insert(vendor).select().single();
  if (error) return res.status(400).json({ error: error.message });
  res.status(201).json(data);
 });
 app.patch("/api/vendors/:id", async (req, res) => {
  const { id } = req.params;
- const { data, error } = await db.from("vendors").update(req.body).eq("id", id).select().single();
+ const { data, error } = await db.from("vendors").update(req.body).eq("id", id).eq("tenant_id", req.tenantId).select().single();
  if (error) return res.status(400).json({ error: error.message });
  res.json(data);
 });
 app.delete("/api/vendors/:id", async (req, res) => {
  const { id } = req.params;
- const { error } = await db.from("vendors").delete().eq("id", id);
+ const { error } = await db.from("vendors").delete().eq("id", id).eq("tenant_id", req.tenantId);
  if (error) return res.status(400).json({ error: error.message });
  res.json({ ok: true });
 });
@@ -1170,7 +1228,7 @@ Return ONLY JSON:
 // INVOICES
 // ────────────────────────────────────────────────────────────────────────────
 app.get("/api/invoices", async (req, res) => {
- const { data, error } = await db.from("invoices").select("*").order("created_at", { ascending: false });
+ const { data, error } = await db.from("invoices").select("*").eq("tenant_id", req.tenantId).order("created_at", { ascending: false });
  if (error) return res.status(500).json({ error: error.message });
  res.json(data);
 });
@@ -1229,7 +1287,7 @@ app.post("/api/invoices/:id/send", async (req, res) => {
 // VOUCHERS
 // ────────────────────────────────────────────────────────────────────────────
 app.get("/api/vouchers", async (req, res) => {
- const { data, error } = await db.from("vouchers").select("*").order("created_at", { ascending: false });
+ const { data, error } = await db.from("vouchers").select("*").eq("tenant_id", req.tenantId).order("created_at", { ascending: false });
  if (error) return res.status(500).json({ error: error.message });
  res.json(data);
 });
@@ -1726,8 +1784,25 @@ app.get("/api/media", async (req, res) => {
 
 // POST /api/media — upload a new media asset record
 app.post("/api/media", async (req, res) => {
- const { title, type, category, destination, vendor_name, url, thumbnail_url, description, tags, format, source, is_featured } = req.body;
+ let { title, type, category, destination, vendor_name, url, thumbnail_url, description, tags, format, source, is_featured } = req.body;
  if (!title || !type || !url) return res.status(400).json({ error: "title, type, and url are required" });
+ // Auto-upload data URIs to Supabase Storage so the DB never stores raw base64
+ if (url.startsWith("data:") && supabase) {
+  try {
+   const [header, b64] = url.split(",");
+   const mime = (header.match(/:(.*?);/) || [])[1] || "image/jpeg";
+   const buf  = Buffer.from(b64, "base64");
+   const ext  = mime.split("/")[1]?.replace("jpeg","jpg") || "jpg";
+   const folder = (category || type || "misc").replace(/[^a-z0-9_-]/gi, "_");
+   const path_ = `${req.tenantId}/${folder}/${Date.now()}_${Math.random().toString(36).slice(2,7)}.${ext}`;
+   const { error: upErr } = await supabase.storage.from(MEDIA_BUCKET).upload(path_, buf, { contentType: mime, upsert: false });
+   if (!upErr) {
+    const { data: { publicUrl } } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(path_);
+    url = publicUrl;
+    if (thumbnail_url?.startsWith("data:")) thumbnail_url = publicUrl;
+   }
+  } catch (e) { console.warn("[media upload] data-URI to Storage failed:", e.message); }
+ }
  // Normalise: empty strings → null so nullable columns stay clean
  const norm = v => (v === "" || v === undefined) ? null : v;
  const row = {
@@ -1813,6 +1888,96 @@ app.delete("/api/portals/:id", async (req, res) => {
  await _savePortals(portals.filter(p => p.id !== req.params.id));
  res.status(204).end();
 });
+// ────────────────────────────────────────────────────────────────────────────
+// TENANT MANAGEMENT
+// ────────────────────────────────────────────────────────────────────────────
+app.get("/api/tenants/current", async (req, res) => {
+ const tenant = await getTenantById(req.tenantId).catch(() => null);
+ res.json(tenant || { id: "safarnaama", name: "Safarnaama Holidays", status: "active" });
+});
+app.get("/api/tenants", async (req, res) => {
+ if (req.tenantId !== "safarnaama") return res.status(403).json({ error: "Forbidden" });
+ const { data, error } = await db.from("tenants").select("*").order("created_at", { ascending: false });
+ if (error) return res.status(500).json({ error: error.message });
+ res.json(data || []);
+});
+app.post("/api/tenants", async (req, res) => {
+ if (req.tenantId !== "safarnaama") return res.status(403).json({ error: "Forbidden" });
+ const { name, subdomain, custom_domain, plan = "starter", branding = {}, admin_email } = req.body;
+ if (!name || !subdomain) return res.status(400).json({ error: "name and subdomain are required" });
+ const id = subdomain.toLowerCase().replace(/[^a-z0-9-]/g, "-");
+ const { data, error } = await db.from("tenants").insert({ id, name, subdomain, custom_domain, plan, branding, admin_email, status: "active" }).select().single();
+ if (error) return res.status(400).json({ error: error.message });
+ res.status(201).json(data);
+});
+app.patch("/api/tenants/:id", async (req, res) => {
+ if (req.tenantId !== "safarnaama" && req.tenantId !== req.params.id) return res.status(403).json({ error: "Forbidden" });
+ const { data, error } = await db.from("tenants").update(req.body).eq("id", req.params.id).select().single();
+ if (error) return res.status(400).json({ error: error.message });
+ _tenantCache.delete(req.params.id);
+ res.json(data);
+});
+app.delete("/api/tenants/:id", async (req, res) => {
+ if (req.tenantId !== "safarnaama") return res.status(403).json({ error: "Forbidden" });
+ if (req.params.id === "safarnaama") return res.status(400).json({ error: "Cannot delete master tenant" });
+ const { error } = await db.from("tenants").delete().eq("id", req.params.id);
+ if (error) return res.status(400).json({ error: error.message });
+ _tenantCache.delete(req.params.id);
+ res.json({ ok: true });
+});
+
+// One-click onboarding: creates tenant record + admin user + sends welcome email
+app.post("/api/tenants/onboard", async (req, res) => {
+ if (req.tenantId !== "safarnaama") return res.status(403).json({ error: "Forbidden" });
+ const { name, subdomain, admin_name, admin_email, plan = "starter", branding = {} } = req.body;
+ if (!name || !subdomain || !admin_email) return res.status(400).json({ error: "name, subdomain and admin_email are required" });
+ const tenantId = subdomain.toLowerCase().replace(/[^a-z0-9-]/g, "-");
+ // Create tenant
+ const { data: tenant, error: tErr } = await db.from("tenants").insert({ id: tenantId, name, subdomain, plan, branding, admin_email, status: "active" }).select().single();
+ if (tErr) return res.status(400).json({ error: tErr.message });
+ // Create admin user
+ const tempPass = generateTempPassword();
+ const salt = generateSalt();
+ const hash = hashPassword(tempPass, salt);
+ const userId = `${tenantId.toUpperCase().slice(0,4)}-U001`;
+ await db.from("crm_users").insert({ id: userId, name: admin_name || admin_email.split("@")[0], email: admin_email, role: "Admin", status: "Active", password_hash: hash, password_salt: salt, tenant_id: tenantId }).catch(e => console.warn("[onboard] user:", e.message));
+ // Welcome email
+ const loginUrl = `https://${subdomain}.safarnaamacrm.com`;
+ try {
+  await sendCrmEmail(admin_email, `Your ${name} CRM is ready`,
+   `<h2>Welcome!</h2><p>Your white-label CRM for <strong>${name}</strong> is live at <a href="${loginUrl}">${loginUrl}</a></p><p><strong>Email:</strong> ${admin_email}<br/><strong>Password:</strong> ${tempPass}</p><p>Please change your password after first login.</p><p>— Safarnaama Team</p>`);
+ } catch (e) { console.warn("[onboard] email:", e.message); }
+ res.status(201).json({ tenant, userId, tempPassword: tempPass, loginUrl });
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// MEDIA UPLOAD → Supabase Storage (replaces base64 localStorage images)
+// ────────────────────────────────────────────────────────────────────────────
+app.post("/api/media/upload", withUpload(upload.single("file")), async (req, res) => {
+ if (!supabase) return res.status(503).json({ error: "Storage not configured" });
+ if (!req.file) return res.status(400).json({ error: "No file provided" });
+ const tenantId = req.tenantId || "safarnaama";
+ const folder   = (req.body.folder || "misc").replace(/[^a-z0-9_-]/gi, "_");
+ const ext      = (req.file.originalname.split(".").pop() || "jpg").toLowerCase();
+ const path_    = `${tenantId}/${folder}/${Date.now()}_${Math.random().toString(36).slice(2,7)}.${ext}`;
+ const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path_, req.file.buffer, { contentType: req.file.mimetype, upsert: false });
+ if (error) return res.status(400).json({ error: error.message });
+ const { data: { publicUrl } } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(path_);
+ res.json({ url: publicUrl, path: path_ });
+});
+
+// Delete a media file by its storage path
+app.delete("/api/media", async (req, res) => {
+ if (!supabase) return res.status(503).json({ error: "Storage not configured" });
+ const { path: p } = req.body;
+ if (!p) return res.status(400).json({ error: "path required" });
+ // Security: only allow deletion within caller's tenant folder
+ if (!p.startsWith(req.tenantId + "/")) return res.status(403).json({ error: "Forbidden" });
+ const { error } = await supabase.storage.from(MEDIA_BUCKET).remove([p]);
+ if (error) return res.status(400).json({ error: error.message });
+ res.json({ ok: true });
+});
+
 // ────────────────────────────────────────────────────────────────────────────
 // NOTIFICATIONS
 // ────────────────────────────────────────────────────────────────────────────
@@ -4188,24 +4353,24 @@ app.delete("/api/itineraries/:id", async (req, res) => {
 // TASKS — full CRUD
 // ─────────────────────────────────────────────────────────────────────────────
 app.get("/api/tasks", async (req, res) => {
- const { data, error } = await db.from("tasks").select("*").order("created_at", { ascending: false });
+ const { data, error } = await db.from("tasks").select("*").eq("tenant_id", req.tenantId).order("created_at", { ascending: false });
  if (error) return res.status(500).json({ error: error.message });
  res.json(data || []);
 });
 app.post("/api/tasks", async (req, res) => {
- const row = { ...req.body, created_at: req.body.created_at || new Date() };
+ const row = { ...req.body, tenant_id: req.tenantId, created_at: req.body.created_at || new Date() };
  if (!row.id) row.id = genId("T");
  const { data, error } = await db.from("tasks").upsert(row, { onConflict: "id" }).select().single();
  if (error) return res.status(400).json({ error: error.message });
  res.status(201).json(data);
 });
 app.patch("/api/tasks/:id", async (req, res) => {
- const { data, error } = await db.from("tasks").update(req.body).eq("id", req.params.id).select().single();
+ const { data, error } = await db.from("tasks").update(req.body).eq("id", req.params.id).eq("tenant_id", req.tenantId).select().single();
  if (error) return res.status(400).json({ error: error.message });
  res.json(data);
 });
 app.delete("/api/tasks/:id", async (req, res) => {
- const { error } = await db.from("tasks").delete().eq("id", req.params.id);
+ const { error } = await db.from("tasks").delete().eq("id", req.params.id).eq("tenant_id", req.tenantId);
  if (error) return res.status(400).json({ error: error.message });
  res.json({ success: true });
 });
@@ -4213,24 +4378,24 @@ app.delete("/api/tasks/:id", async (req, res) => {
 // QUOTES — full CRUD (supplements existing AI-generate endpoint)
 // ─────────────────────────────────────────────────────────────────────────────
 app.get("/api/quotes", async (req, res) => {
- const { data, error } = await db.from("quotes").select("*").order("created_at", { ascending: false });
+ const { data, error } = await db.from("quotes").select("*").eq("tenant_id", req.tenantId).order("created_at", { ascending: false });
  if (error) return res.status(500).json({ error: error.message });
  res.json(data || []);
 });
 app.post("/api/quotes", async (req, res) => {
- const row = { ...req.body, created_at: req.body.created_at || new Date() };
+ const row = { ...req.body, tenant_id: req.tenantId, created_at: req.body.created_at || new Date() };
  if (!row.id) row.id = genId("Q");
  const { data, error } = await db.from("quotes").upsert(row, { onConflict: "id" }).select().single();
  if (error) return res.status(400).json({ error: error.message });
  res.status(201).json(data);
 });
 app.patch("/api/quotes/:id", async (req, res) => {
- const { data, error } = await db.from("quotes").update(req.body).eq("id", req.params.id).select().single();
+ const { data, error } = await db.from("quotes").update(req.body).eq("id", req.params.id).eq("tenant_id", req.tenantId).select().single();
  if (error) return res.status(400).json({ error: error.message });
  res.json(data);
 });
 app.delete("/api/quotes/:id", async (req, res) => {
- const { error } = await db.from("quotes").delete().eq("id", req.params.id);
+ const { error } = await db.from("quotes").delete().eq("id", req.params.id).eq("tenant_id", req.tenantId);
  if (error) return res.status(400).json({ error: error.message });
  res.json({ success: true });
 });
@@ -4238,19 +4403,19 @@ app.delete("/api/quotes/:id", async (req, res) => {
 // INVOICES — manual create + update + delete (supplement existing endpoints)
 // ─────────────────────────────────────────────────────────────────────────────
 app.post("/api/invoices", async (req, res) => {
- const row = { ...req.body, created_at: req.body.created_at || new Date() };
+ const row = { ...req.body, tenant_id: req.tenantId, created_at: req.body.created_at || new Date() };
  if (!row.id) row.id = genId("INV");
  const { data, error } = await db.from("invoices").upsert(row, { onConflict: "id" }).select().single();
  if (error) return res.status(400).json({ error: error.message });
  res.status(201).json(data);
 });
 app.patch("/api/invoices/:id", async (req, res) => {
- const { data, error } = await db.from("invoices").update(req.body).eq("id", req.params.id).select().single();
+ const { data, error } = await db.from("invoices").update(req.body).eq("id", req.params.id).eq("tenant_id", req.tenantId).select().single();
  if (error) return res.status(400).json({ error: error.message });
  res.json(data);
 });
 app.delete("/api/invoices/:id", async (req, res) => {
- const { error } = await db.from("invoices").delete().eq("id", req.params.id);
+ const { error } = await db.from("invoices").delete().eq("id", req.params.id).eq("tenant_id", req.tenantId);
  if (error) return res.status(400).json({ error: error.message });
  res.json({ success: true });
 });
@@ -4258,19 +4423,19 @@ app.delete("/api/invoices/:id", async (req, res) => {
 // VOUCHERS — manual create + update + delete (supplement existing endpoints)
 // ─────────────────────────────────────────────────────────────────────────────
 app.post("/api/vouchers", async (req, res) => {
- const row = { ...req.body, created_at: req.body.created_at || new Date() };
+ const row = { ...req.body, tenant_id: req.tenantId, created_at: req.body.created_at || new Date() };
  if (!row.id) row.id = genId("VCH");
  const { data, error } = await db.from("vouchers").upsert(row, { onConflict: "id" }).select().single();
  if (error) return res.status(400).json({ error: error.message });
  res.status(201).json(data);
 });
 app.patch("/api/vouchers/:id", async (req, res) => {
- const { data, error } = await db.from("vouchers").update({ ...req.body, updated_at: new Date() }).eq("id", req.params.id).select().single();
+ const { data, error } = await db.from("vouchers").update({ ...req.body, updated_at: new Date() }).eq("id", req.params.id).eq("tenant_id", req.tenantId).select().single();
  if (error) return res.status(400).json({ error: error.message });
  res.json(data);
 });
 app.delete("/api/vouchers/:id", async (req, res) => {
- const { error } = await db.from("vouchers").delete().eq("id", req.params.id);
+ const { error } = await db.from("vouchers").delete().eq("id", req.params.id).eq("tenant_id", req.tenantId);
  if (error) return res.status(400).json({ error: error.message });
  res.json({ success: true });
 });
@@ -4278,24 +4443,24 @@ app.delete("/api/vouchers/:id", async (req, res) => {
 // USERS (crm_users) — full CRUD
 // ─────────────────────────────────────────────────────────────────────────────
 app.get("/api/users", async (req, res) => {
- const { data, error } = await db.from("crm_users").select("*").order("name");
+ const { data, error } = await db.from("crm_users").select("*").eq("tenant_id", req.tenantId).order("name");
  if (error) return res.status(500).json({ error: error.message });
  res.json(data || []);
 });
 app.post("/api/users", async (req, res) => {
- const row = { ...req.body, created_at: req.body.created_at || new Date(), updated_at: new Date() };
+ const row = { ...req.body, tenant_id: req.tenantId, created_at: req.body.created_at || new Date(), updated_at: new Date() };
  if (!row.id) row.id = genId("U");
  const { data, error } = await db.from("crm_users").upsert(row, { onConflict: "id" }).select().single();
  if (error) return res.status(400).json({ error: error.message });
  res.status(201).json(data);
 });
 app.patch("/api/users/:id", async (req, res) => {
- const { data, error } = await db.from("crm_users").update({ ...req.body, updated_at: new Date() }).eq("id", req.params.id).select().single();
+ const { data, error } = await db.from("crm_users").update({ ...req.body, updated_at: new Date() }).eq("id", req.params.id).eq("tenant_id", req.tenantId).select().single();
  if (error) return res.status(400).json({ error: error.message });
  res.json(data);
 });
 app.delete("/api/users/:id", async (req, res) => {
- const { error } = await db.from("crm_users").delete().eq("id", req.params.id);
+ const { error } = await db.from("crm_users").delete().eq("id", req.params.id).eq("tenant_id", req.tenantId);
  if (error) return res.status(400).json({ error: error.message });
  res.json({ success: true });
 });
@@ -4456,4 +4621,5 @@ app.listen(PORT, async () => {
  } catch (e) { console.warn(` Email config check failed: ${e.message}`); }
  console.log(` Inbound webhook: POST /webhook/inbound-email\n`);
  await autoSeedAdmin();
+ await ensureMediaBucket();
 });
