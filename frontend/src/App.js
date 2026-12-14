@@ -5737,9 +5737,12 @@ function CompanyProfileSection({ companyProfile, setCompanyProfile, toast$ }) {
      <label style={{ cursor:"pointer", display:"inline-block" }}>
       <input type="file" accept="image/*" style={{ display:"none" }} onChange={async e => {
        const f = e.target.files[0]; if (!f) return;
-       const dataUrl = await compressImage(f, 500, 0.92);
-       if (dataUrl) setLogo(dataUrl);
        e.target.value = "";
+       const dataUrl = await compressImage(f, 500, 0.92);
+       if (!dataUrl) return;
+       setLogo(dataUrl); // show preview immediately
+       const cloudUrl = await uploadMedia(dataUrl, "logos");
+       if (cloudUrl) setLogo(cloudUrl); // replace with cloud URL
       }}/>
       <span style={{ fontSize:11, padding:"5px 12px", background:"#F1F5F9", border:"1px solid #E2E8F0", borderRadius:6, color:"#475569", fontWeight:600 }}>📁 Upload</span>
      </label>
@@ -8119,7 +8122,36 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
  const option2HotelTotal = (itin.option2_hotels||[]).reduce((s,h) => s + hotelCostPerNight(h)*(Number(h.nights)||1), 0);
 
  // ── SAVE ───────────────────────────────────────────────────────────────────
- // Strip base64 data: URLs before persisting to localStorage (they're huge; use media library URLs instead)
+ // Upload any remaining base64 data URIs to Supabase Storage so the DB only stores URLs.
+ // Returns a copy of the itinerary with all data: URIs replaced by cloud URLs.
+ const uploadDataUris = async (it) => {
+  const up = async (url, folder) => {
+   if (!url?.startsWith('data:')) return url || '';
+   const cloudUrl = await uploadMedia(url, folder);
+   return cloudUrl || '';  // empty string if upload failed — better than storing 500KB base64
+  };
+  const [cover, ...hotelUrls] = await Promise.all([
+   up(it.cover_image_url, 'covers'),
+   ...(it.hotels||[]).map(h => up(h.image_url, 'hotels')),
+  ]);
+  const o2hotelUrls = await Promise.all((it.option2_hotels||[]).map(h => up(h.image_url, 'hotels')));
+  const dayUrls     = await Promise.all((it.days||[]).map(d => up(d.image_url, 'days')));
+  const actUrls     = await Promise.all((it.days||[]).map(d =>
+   Promise.all((d.activities||[]).map(a => up(a.image_url, 'activities')))
+  ));
+  return {
+   ...it,
+   cover_image_url: cover,
+   hotels:          (it.hotels||[]).map((h,i) => ({ ...h, image_url: hotelUrls[i] })),
+   option2_hotels:  (it.option2_hotels||[]).map((h,i) => ({ ...h, image_url: o2hotelUrls[i] })),
+   days:            (it.days||[]).map((d,i) => ({
+    ...d,
+    image_url: dayUrls[i],
+    activities: (d.activities||[]).map((a,ai) => ({ ...a, image_url: actUrls[i]?.[ai] || a.image_url || '' })),
+   })),
+  };
+ };
+ // Legacy strip — kept for fallback paths that don't go through uploadDataUris
  const stripBase64 = it => ({
   ...it,
   cover_image_url: it.cover_image_url?.startsWith('data:') ? '' : (it.cover_image_url || ''),
@@ -8147,26 +8179,18 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
   const versionedItin = saveAsNewVersion
    ? { ...normalizedItin, id: `ITN${Date.now().toString().slice(-6)}`, version: latestVersion + 1, created_at: today() }
    : { ...normalizedItin, version: (normalizedItin.version || 1), created_at: normalizedItin.created_at || today() };
-  const savedItin = stripBase64(versionedItin);
-  // Sidecar: compress uploaded base64 images before storing so they fit in localStorage.
-  // Raw base64 at upload quality (1200px/85%) can be 300-600KB each; 5 days + cover can hit
-  // the 5MB localStorage limit and fail silently. Compress to 800px/78% (~100-200KB each).
-  const toSidecar = async url => {
-   if (!url?.startsWith('data:')) return url || null;
-   try { return await compressImgForPrint(url, 800, 0.78); } catch { return url; }
-  };
-  const [sidecarCover, sidecarHotels, sidecarO2, sidecarDays] = await Promise.all([
-   toSidecar(versionedItin.cover_image_url),
-   Promise.all((versionedItin.hotels||[]).map(h => toSidecar(h.image_url))),
-   Promise.all((versionedItin.option2_hotels||[]).map(h => toSidecar(h.image_url))),
-   Promise.all((versionedItin.days||[]).map(d => toSidecar(d.image_url))),
-  ]);
-  const itinImgData = { cover: sidecarCover, hotels: sidecarHotels, o2hotels: sidecarO2, days: sidecarDays };
-  try {
-   localStorage.setItem(`sfn_itin_imgs_${savedItin.id}`, JSON.stringify(itinImgData));
-  } catch {
-   toast$("Images saved for this session only — they may reset on page refresh. For permanent storage, use image URLs from the media library.", true);
-  }
+  // Upload any data: URIs to Supabase Storage so images are accessible on all devices
+  const savedItin = await uploadDataUris(versionedItin);
+  // Also update the in-editor state so the UI immediately shows the cloud URLs
+  setItin(p => ({
+   ...p,
+   cover_image_url: savedItin.cover_image_url || p.cover_image_url,
+   hotels:         savedItin.hotels,
+   option2_hotels: savedItin.option2_hotels,
+   days:           savedItin.days,
+  }));
+  // Clear any stale localStorage sidecar for this itinerary
+  try { localStorage.removeItem(`sfn_itin_imgs_${savedItin.id}`); } catch {}
   setItineraries(p => saveAsNewVersion
    ? [savedItin, ...p]
    : isNew
