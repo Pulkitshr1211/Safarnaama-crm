@@ -37,7 +37,11 @@ const XLSX = require("xlsx");
 const fs = require("fs");
 const path = require("path");
 const app = express();
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+const MAX_DOC_FILE_MB  = 20;   // per-file cap for lead documents
+const MAX_IMG_FILE_MB  = 5;    // per-file cap for images
+const MAX_DOCS_PER_LEAD = 20;  // max files stored per lead
+// multer buffer limit set to the larger of the two (documents win)
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_DOC_FILE_MB * 1024 * 1024 } });
 // ─── CONFIG ───────────────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 3001;
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -1956,6 +1960,8 @@ app.post("/api/tenants/onboard", async (req, res) => {
 app.post("/api/media/upload", withUpload(upload.single("file")), async (req, res) => {
  if (!supabase) return res.status(503).json({ error: "Storage not configured" });
  if (!req.file) return res.status(400).json({ error: "No file provided" });
+ if (req.file.size > MAX_IMG_FILE_MB * 1024 * 1024)
+  return res.status(413).json({ error: `Image too large. Maximum size is ${MAX_IMG_FILE_MB} MB.` });
  const tenantId = req.tenantId || "safarnaama";
  const folder   = (req.body.folder || "misc").replace(/[^a-z0-9_-]/gi, "_");
  const ext      = (req.file.originalname.split(".").pop() || "jpg").toLowerCase();
@@ -4542,6 +4548,16 @@ app.post("/api/leads/:id/documents", withUpload(upload.single("file")), async (r
  if (!supabase) return res.status(503).json({ error: "Supabase not configured" });
  const leadId = req.params.id;
  const { doc_type = "other", notes = "", uploaded_by = "" } = req.body;
+
+ // Enforce per-file size (multer allows up to MAX_DOC_FILE_MB; reject anything over that)
+ if (req.file.size > MAX_DOC_FILE_MB * 1024 * 1024)
+  return res.status(413).json({ error: `File too large. Maximum size is ${MAX_DOC_FILE_MB} MB.` });
+
+ // Enforce per-lead document count limit
+ const { count } = await db.from("lead_documents").select("id", { count: "exact", head: true })
+  .eq("lead_id", leadId).eq("tenant_id", req.tenantId);
+ if (count >= MAX_DOCS_PER_LEAD)
+  return res.status(409).json({ error: `Document limit reached. Maximum ${MAX_DOCS_PER_LEAD} files per lead.` });
 
  // Ensure the lead exists in Supabase so the FK constraint is satisfied.
  // The lead may only exist in the browser's localStorage (not yet synced to DB).
