@@ -4529,7 +4529,10 @@ const LEAD_DOCS_BUCKET = "lead-docs";
 })();
 
 app.get("/api/leads/:id/documents", async (req, res) => {
- const { data, error } = await db.from("lead_documents").select("*").eq("lead_id", req.params.id).order("created_at", { ascending: false });
+ // Filter by tenant_id when present; allow legacy rows without tenant_id via OR
+ let q = db.from("lead_documents").select("*").eq("lead_id", req.params.id).order("created_at", { ascending: false });
+ if (req.tenantId) q = q.or(`tenant_id.eq.${req.tenantId},tenant_id.is.null`);
+ const { data, error } = await q;
  if (error) return res.status(500).json({ error: error.message });
  res.json(data || []);
 });
@@ -4550,7 +4553,8 @@ app.post("/api/leads/:id/documents", withUpload(upload.single("file")), async (r
  }
 
  const safeName = req.file.originalname.replace(/[^\w.\-]/g, "_");
- const storagePath = `${leadId}/${Date.now()}_${safeName}`;
+ // Path: <tenantId>/<leadId>/<timestamp>_<filename>  — tenant prefix ensures isolation
+ const storagePath = `${req.tenantId}/${leadId}/${Date.now()}_${safeName}`;
  // Upload file to Supabase Storage
  const { error: stErr } = await supabase.storage
   .from(LEAD_DOCS_BUCKET)
@@ -4561,6 +4565,7 @@ app.post("/api/leads/:id/documents", withUpload(upload.single("file")), async (r
   lead_id: leadId, file_name: safeName, original_name: req.file.originalname,
   file_type: req.file.mimetype, doc_type, storage_path: storagePath,
   file_size: req.file.size, uploaded_by, notes,
+  tenant_id: req.tenantId,
  };
  const { data, error: dbErr } = await db.from("lead_documents").insert(row).select().single();
  if (dbErr) {
@@ -4572,8 +4577,11 @@ app.post("/api/leads/:id/documents", withUpload(upload.single("file")), async (r
 
 app.get("/api/leads/documents/:docId/url", async (req, res) => {
  if (!supabase) return res.status(503).json({ error: "Supabase not configured" });
- const { data: doc } = await db.from("lead_documents").select("storage_path,file_name,file_type").eq("id", req.params.docId).single();
+ const { data: doc } = await db.from("lead_documents").select("storage_path,file_name,file_type,tenant_id").eq("id", req.params.docId).single();
  if (!doc) return res.status(404).json({ error: "Document not found" });
+ // Tenant isolation: only the owning tenant can get a signed URL
+ // Allow if tenant_id matches OR if doc has no tenant_id (legacy records before migration)
+ if (doc.tenant_id && doc.tenant_id !== req.tenantId) return res.status(403).json({ error: "Forbidden" });
  const { data, error } = await supabase.storage.from(LEAD_DOCS_BUCKET).createSignedUrl(doc.storage_path, 3600);
  if (error) return res.status(400).json({ error: error.message });
  res.json({ url: data.signedUrl, file_name: doc.file_name, file_type: doc.file_type });
@@ -4581,8 +4589,9 @@ app.get("/api/leads/documents/:docId/url", async (req, res) => {
 
 app.delete("/api/leads/documents/:docId", async (req, res) => {
  if (!supabase) return res.status(503).json({ error: "Supabase not configured" });
- const { data: doc } = await db.from("lead_documents").select("storage_path").eq("id", req.params.docId).single();
+ const { data: doc } = await db.from("lead_documents").select("storage_path,tenant_id").eq("id", req.params.docId).single();
  if (!doc) return res.status(404).json({ error: "Document not found" });
+ if (doc.tenant_id && doc.tenant_id !== req.tenantId) return res.status(403).json({ error: "Forbidden" });
  await supabase.storage.from(LEAD_DOCS_BUCKET).remove([doc.storage_path]).catch(() => {});
  const { error } = await db.from("lead_documents").delete().eq("id", req.params.docId);
  if (error) return res.status(400).json({ error: error.message });
