@@ -8547,7 +8547,7 @@ Rules:
         <div style={{ fontSize:12, color:"#6B7280", lineHeight:1.5 }}>Paste raw itinerary text — AI instantly formats it into a polished document</div>
        </div>
        {/* Simple Build */}
-       <div onClick={() => { setNewItinModal(false); setSimpleData({...EMPTY_SIMPLE, id:`ITN${Date.now().toString().slice(-6)}`}); setView("simple"); }}
+       <div onClick={() => { setNewItinModal(false); setQuickModal(null); setSimpleData({...EMPTY_SIMPLE, id:`ITN${Date.now().toString().slice(-6)}`}); setView("simple"); }}
         style={{ cursor:"pointer", border:"2px solid #DCFCE7", borderRadius:14, padding:20, textAlign:"center", transition:"all 0.15s", background:"#F0FDF4" }}
         onMouseEnter={e => { e.currentTarget.style.borderColor="#16A34A"; e.currentTarget.style.boxShadow="0 4px 20px rgba(22,163,74,0.15)"; }}
         onMouseLeave={e => { e.currentTarget.style.borderColor="#DCFCE7"; e.currentTarget.style.boxShadow="none"; }}>
@@ -8556,7 +8556,7 @@ Rules:
         <div style={{ fontSize:12, color:"#6B7280", lineHeight:1.5 }}>Fill a guided form — destination, hotels, day-wise activities. Fast and easy</div>
        </div>
        {/* Detailed Builder */}
-       <div onClick={() => { setNewItinModal(false); setItin({...EMPTY_ITIN, id:`ITN${Date.now().toString().slice(-6)}`}); setView("edit"); setTab("overview"); }}
+       <div onClick={() => { setNewItinModal(false); setQuickModal(null); setItin({...EMPTY_ITIN, id:`ITN${Date.now().toString().slice(-6)}`}); setView("edit"); setTab("overview"); }}
         style={{ cursor:"pointer", border:"2px solid #FEF3C7", borderRadius:14, padding:20, textAlign:"center", transition:"all 0.15s", background:"#FFFBEB" }}
         onMouseEnter={e => { e.currentTarget.style.borderColor="#D97706"; e.currentTarget.style.boxShadow="0 4px 20px rgba(217,119,6,0.15)"; }}
         onMouseLeave={e => { e.currentTarget.style.borderColor="#FEF3C7"; e.currentTarget.style.boxShadow="none"; }}>
@@ -8571,6 +8571,182 @@ Rules:
      </div>
     </div>
    )}
+   {/* ── Quick Generate Modal (list-view) ── */}
+   {quickModal && (() => {
+   const qLead = leads.find(l => l.id === quickModal.lead_id);
+   const parseAndGenerate = async () => {
+    if (!quickModal.text.trim()) { toast$("Paste package details first", true); return; }
+    if (!quickModal.lead_id) { toast$("Select a lead first", true); return; }
+    setQuickModal(p => ({ ...p, parsing: true }));
+    try {
+     const lead = leads.find(l => l.id === quickModal.lead_id) || {};
+     const co = companyProfile?.name || bizSettings?.company_name || "Safarnaama Holidays";
+     const pax = `${lead.pax||2} Adults${lead.kids?` + ${lead.kids} Children`:""}`;
+     const pd = bizSettings?.payment_details || {};
+     const contentHtml = await askClaude(
+      `You are formatting a travel itinerary. Output ONLY the HTML content sections below (no <html>, <head>, <style>, <body> tags — just the section divs).
+
+Customer: ${lead.name||"Guest"} | Destination: ${lead.destination||""} | Travel: ${lead.travel_date||""} to ${lead.end_date||""} | ${pax}
+
+VENDOR PACKAGE DETAILS (preserve EVERY detail — all hotel options, optional tours, pricing, notes, terms):
+${quickModal.text}
+
+Output HTML sections using ONLY these CSS classes (already defined in the template):
+- <div class="section"><h2 class="sec-head">Title</h2>...</div> — for each major section
+- <div class="day-card"><div class="day-num">Day 1</div><div class="day-body"><strong>Location</strong><p>Activities</p></div></div> — for each day
+- <table class="pkg-table"><thead><tr><th>...</th></tr></thead><tbody><tr><td>...</td></tr></tbody></table> — for tables (hotel options, pricing)
+- <ul class="inc-list"><li>item</li></ul> — for inclusions (✓ styled green)
+- <ul class="exc-list"><li>item</li></ul> — for exclusions (✗ styled red)
+- <div class="note-box">text</div> — for notes, important info, terms
+
+Sections to include (only those present in the input):
+1. Package Highlights / Overview (brief summary)
+2. Day-by-Day Itinerary (all days)
+3. Accommodation Options (if multiple options like Option 1/2/3, use a table)
+4. Inclusions
+5. Exclusions
+6. Optional Tours / Activities (if any — preserve all details and pricing)
+7. Package Pricing (if pricing info present — use table)
+8. Important Notes / Terms & Conditions (ALL remaining notes and special info)
+
+Rules:
+- Preserve EVERY detail from the input — do not summarize or skip anything
+- If input has a comparison table (Option 1 vs 2 vs 3), render as <table class="pkg-table">
+- Output ONLY the HTML section divs. No DOCTYPE, no html/head/body tags, no inline styles.`,
+      "Output ONLY HTML section divs using the specified CSS classes. No DOCTYPE, no html/head/body/style tags, no inline styles, no markdown.",
+      8000
+     );
+     const cleanContent = contentHtml.replace(/^```html?\s*/i,"").replace(/```\s*$/,"").trim();
+     const accent = companyProfile?.primaryColor || "#1A4B7A";
+     const fullHtml = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Itinerary — ${lead.destination||"Trip"}</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Arial,Helvetica,sans-serif;background:#fff;color:#111;font-size:13px;line-height:1.6}
+.doc-wrap{max-width:820px;margin:0 auto;padding:0}
+.doc-header{background:${accent};color:#fff;padding:28px 32px;display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px}
+.doc-header .co-name{font-size:22px;font-weight:800;letter-spacing:.5px}
+.doc-header .co-sub{font-size:11px;opacity:.8;margin-top:3px}
+.doc-header .cust-box{text-align:right;font-size:12px;opacity:.9}
+.doc-header .cust-name{font-size:16px;font-weight:700;opacity:1}
+.doc-body{padding:24px 32px}
+.section{margin-bottom:28px}
+.sec-head{font-size:14px;font-weight:800;color:${accent};text-transform:uppercase;letter-spacing:.8px;border-bottom:2px solid ${accent}22;padding-bottom:6px;margin-bottom:14px}
+.day-card{display:flex;gap:14px;margin-bottom:12px;background:#F8FAFC;border-radius:8px;padding:12px 14px;border-left:3px solid #F97316}
+.day-num{background:#F97316;color:#fff;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:800;white-space:nowrap;height:fit-content;min-width:46px;text-align:center}
+.day-body{flex:1}
+.day-body strong{font-size:13px;color:#0F172A}
+.day-body p{margin-top:4px;color:#475569;font-size:12px}
+.pkg-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+.pkg-table th{background:${accent};color:#fff;padding:8px 10px;text-align:left;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px}
+.pkg-table td{padding:8px 10px;border-bottom:1px solid #E2E8F0;vertical-align:top}
+.pkg-table tr:nth-child(even) td{background:#F8FAFC}
+.inc-list,.exc-list{list-style:none;margin-top:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 16px}
+.inc-list li::before{content:"✓ ";color:#16A34A;font-weight:700}
+.exc-list li::before{content:"✗ ";color:#DC2626;font-weight:700}
+.note-box{background:#FFF7ED;border-left:3px solid #F97316;border-radius:4px;padding:10px 14px;font-size:12px;color:#374151;margin-top:8px}
+.pay-footer{background:#F1F5F9;border-radius:8px;padding:16px 20px;margin-top:32px;font-size:12px}
+.pay-footer h3{font-size:13px;font-weight:800;color:${accent};margin-bottom:10px}
+.pay-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px 20px}
+.pay-row{display:flex;flex-direction:column}
+.pay-label{font-size:10px;font-weight:700;color:#94A3B8;text-transform:uppercase;letter-spacing:.6px}
+.pay-val{font-weight:600;color:#0F172A}
+.doc-disclaimer{text-align:center;font-size:11px;color:#94A3B8;margin-top:16px;padding-top:12px;border-top:1px solid #E2E8F0}
+@media print{body{font-size:12px}.doc-wrap{max-width:100%}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}}
+</style></head><body>
+<div class="doc-wrap">
+<div class="doc-header">
+ <div><div class="co-name">${co}</div><div class="co-sub">${companyProfile?.address||""}</div><div class="co-sub">${companyProfile?.phone1||""} ${companyProfile?.phone2?"| "+companyProfile.phone2:""}</div></div>
+ <div class="cust-box"><div class="pay-label">Prepared for</div><div class="cust-name">${lead.name||"Guest"}</div><div>${lead.destination||""}</div><div>${lead.travel_date||""}${lead.end_date?" → "+lead.end_date:""}</div><div>${pax}</div></div>
+</div>
+<div class="doc-body">
+${cleanContent}
+${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Details</h3><div class="pay-grid">${pd.account_name?`<div class="pay-row"><span class="pay-label">Account Name</span><span class="pay-val">${pd.account_name}</span></div>`:""}${pd.bank_name?`<div class="pay-row"><span class="pay-label">Bank</span><span class="pay-val">${pd.bank_name}</span></div>`:""}${pd.account_number?`<div class="pay-row"><span class="pay-label">Account Number</span><span class="pay-val">${pd.account_number}</span></div>`:""}${pd.ifsc?`<div class="pay-row"><span class="pay-label">IFSC Code</span><span class="pay-val">${pd.ifsc}</span></div>`:""}${pd.branch?`<div class="pay-row"><span class="pay-label">Branch</span><span class="pay-val">${pd.branch}</span></div>`:""}${companyProfile?.email?`<div class="pay-row"><span class="pay-label">Email</span><span class="pay-val">${companyProfile.email}</span></div>`:""}</div></div>` : ""}
+<div class="doc-disclaimer">This itinerary is prepared exclusively for <strong>${lead.name||"you"}</strong> by <strong>${co}</strong>. All prices are subject to availability and confirmation.</div>
+</div></div></body></html>`;
+     setQuickModal(p => ({ ...p, parsing: false, html: fullHtml }));
+    } catch(e) {
+     toast$("Generate error: " + e.message, true);
+     setQuickModal(p => ({ ...p, parsing: false }));
+    }
+   };
+   const printQuick = () => {
+    const printScript = `<script>(function(){var t=Date.now();function go(){var ok=[].slice.call(document.querySelectorAll('img')).every(function(i){return i.complete;});if(ok||Date.now()-t>8000){window.print();}else{setTimeout(go,120);}}if(document.readyState==='complete'){setTimeout(go,200);}else{window.addEventListener('load',function(){setTimeout(go,200);});}}());<\/script>`;
+    const printCss = `<style>@media print{*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}}</style>`;
+    const printFull = quickModal.html.replace('</head>', printCss+'\n</head>').replace('</body>', printScript+'\n</body>');
+    const blob = new Blob([printFull], { type:"text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank");
+    setTimeout(() => URL.revokeObjectURL(url), 300000);
+   };
+   const emailQuick = () => {
+    const lead = leads.find(l => l.id === quickModal.lead_id) || {};
+    const dest = lead.destination || "Your Trip";
+    const co = companyProfile?.name || bizSettings?.company_name || "Safarnaama";
+    onEmailHtml && onEmailHtml(lead.email||"", lead.name||"", `Your Itinerary — ${dest} | ${co}`, quickModal.html);
+    setQuickModal(null);
+   };
+   return (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,.55)", zIndex:1200, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
+     <div style={{ background:"#fff", borderRadius:18, width:"100%", maxWidth: quickModal.html ? 820 : 640, maxHeight:"92vh", display:"flex", flexDirection:"column", boxShadow:"0 24px 64px rgba(0,0,0,.45)" }}>
+      <div style={{ padding:"18px 24px", borderBottom:"1px solid #E6ECF5", display:"flex", justifyContent:"space-between", alignItems:"center", flexShrink:0 }}>
+       <div>
+        <div style={{ fontWeight:800, fontSize:16, color:"#0F172A" }}>⚡ Quick Generate Itinerary</div>
+        <div style={{ fontSize:12, color:"#64748B", marginTop:2 }}>{quickModal.html ? "Review your itinerary — print or email directly" : "Paste vendor package or trip details — AI creates itinerary instantly, no images"}</div>
+       </div>
+       <button onClick={() => setQuickModal(null)} style={{ background:"none", border:"none", fontSize:22, color:"#94A3B8", cursor:"pointer", lineHeight:1 }}>×</button>
+      </div>
+      {!quickModal.html && (
+       <div style={{ padding:"20px 24px", overflow:"auto", flex:1 }}>
+        <div style={{ marginBottom:14 }}>
+         <label style={{ fontSize:12, fontWeight:700, color:"#374151", display:"block", marginBottom:5 }}>Lead (required)</label>
+         <select value={quickModal.lead_id} onChange={e => setQuickModal(p => ({ ...p, lead_id: e.target.value }))}
+          style={{ width:"100%", padding:"9px 12px", border:"1.5px solid #CBD5E1", borderRadius:8, fontSize:13, color:"#0F172A", background:"#fff" }}>
+          <option value="">— Select lead —</option>
+          {leads.map(l => <option key={l.id} value={l.id}>{l.name} · {l.destination}</option>)}
+         </select>
+         {qLead && (
+          <div style={{ marginTop:6, display:"flex", gap:12, fontSize:11, color:"#64748B" }}>
+           <span>📍 {qLead.destination}</span>
+           <span>📅 {qLead.travel_date}{qLead.end_date?" → "+qLead.end_date:""}</span>
+           <span>👤 {qLead.pax} adults{qLead.kids?` + ${qLead.kids} kids`:""}</span>
+          </div>
+         )}
+        </div>
+        <div style={{ marginBottom:18 }}>
+         <label style={{ fontSize:12, fontWeight:700, color:"#374151", display:"block", marginBottom:5 }}>
+          Package Details <span style={{ fontWeight:400, color:"#94A3B8" }}>— paste email, PDF text, or type key info</span>
+         </label>
+         <textarea value={quickModal.text} onChange={e => setQuickModal(p => ({ ...p, text: e.target.value }))}
+          autoFocus
+          placeholder={"Paste vendor package details here…\n\nExample:\nHotel: Taj Exotica, Maldives — Water Villa, 4N, MAP, ₹28,000/night\nFlight: AI-192 BOM→MLE 15 Jan | Return AI-193 19 Jan, Economy\nInclusions: Speedboat transfers, Breakfast & dinner, Snorkeling\nExclusions: Flights, Visa, Personal expenses\nDay 1: Arrival, check-in, welcome dinner\nDay 2: Snorkeling, dolphin cruise\n..."}
+          rows={11} style={{ width:"100%", padding:"12px 14px", border:"1.5px solid #CBD5E1", borderRadius:10, fontSize:12, color:"#0F172A", resize:"vertical", lineHeight:1.6, fontFamily:"inherit", boxSizing:"border-box" }}/>
+        </div>
+        <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+         <button onClick={() => setQuickModal(null)} style={{ padding:"9px 20px", border:"1px solid #CBD5E1", borderRadius:8, background:"#fff", color:"#64748B", fontSize:13, cursor:"pointer", fontWeight:600 }}>Cancel</button>
+         <button onClick={parseAndGenerate} disabled={quickModal.parsing}
+          style={{ padding:"9px 24px", border:"none", borderRadius:8, background:quickModal.parsing?"#94A3B8":"#15803D", color:"#fff", fontSize:13, cursor:quickModal.parsing?"not-allowed":"pointer", fontWeight:700, display:"flex", alignItems:"center", gap:8 }}>
+          {quickModal.parsing
+           ? <><span style={{ width:14,height:14,border:"2px solid rgba(255,255,255,.4)",borderTopColor:"#fff",borderRadius:"50%",display:"inline-block",animation:"spin .8s linear infinite" }}/> Generating…</>
+           : "⚡ Generate Itinerary"}
+         </button>
+        </div>
+       </div>
+      )}
+      {quickModal.html && (
+       <>
+        <div style={{ flex:1, overflow:"auto", padding:"16px 20px" }}>
+         <PreviewFrame html={quickModal.html}/>
+        </div>
+        <div style={{ padding:"14px 24px", borderTop:"1px solid #E6ECF5", display:"flex", gap:10, justifyContent:"flex-end", flexShrink:0, flexWrap:"wrap" }}>
+         <button onClick={() => setQuickModal(p=>({...p, html:null}))} style={{ padding:"9px 18px", border:"1px solid #CBD5E1", borderRadius:8, background:"#fff", color:"#64748B", fontSize:13, cursor:"pointer", fontWeight:600 }}>← Edit Details</button>
+         <button onClick={emailQuick} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#1A6B8A", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>✉ Email to Lead</button>
+         <button onClick={printQuick} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#0F172A", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>🖨 Print / Save PDF</button>
+        </div>
+       </>
+      )}
+     </div>
+    </div>
+   );
+  })()}
    </>
   );
  }
@@ -10755,7 +10931,7 @@ body{padding-bottom:80px}
    toast$={toast$}
   />
 
-  {/* ── Quick Generate Modal ── */}
+  {/* Quick Generate Modal is rendered in the list view to avoid stale-state conflicts */}
   {quickModal && (() => {
    const qLead = leads.find(l => l.id === quickModal.lead_id);
    const parseAndGenerate = async () => {
