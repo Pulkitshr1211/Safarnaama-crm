@@ -8766,9 +8766,31 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
          )}
         </div>
         <div style={{ marginBottom:18 }}>
-         <label style={{ fontSize:12, fontWeight:700, color:"#374151", display:"block", marginBottom:5 }}>
-          Package Details <span style={{ fontWeight:400, color:"#94A3B8" }}>— paste email, PDF text, or type key info</span>
-         </label>
+         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:5 }}>
+          <label style={{ fontSize:12, fontWeight:700, color:"#374151" }}>
+           Package Details <span style={{ fontWeight:400, color:"#94A3B8" }}>— paste text or upload a document</span>
+          </label>
+          <label style={{ display:"flex", alignItems:"center", gap:5, padding:"5px 10px", border:"1px solid #CBD5E1", borderRadius:7, fontSize:11, fontWeight:600, color:"#374151", cursor:"pointer", background:quickModal.extracting?"#F1F5F9":"#fff", whiteSpace:"nowrap" }}>
+           {quickModal.extracting
+            ? <><span style={{ width:11,height:11,border:"2px solid #CBD5E1",borderTopColor:"#64748B",borderRadius:"50%",display:"inline-block",animation:"spin .8s linear infinite" }}/> Extracting…</>
+            : <>📎 Upload PDF / Word / TXT</>}
+           <input type="file" accept=".pdf,.doc,.docx,.txt,.rtf" style={{ display:"none" }} disabled={quickModal.extracting}
+            onChange={async e => {
+             const file = e.target.files?.[0]; if (!file) return;
+             e.target.value = "";
+             setQuickModal(p => ({ ...p, extracting: true }));
+             try {
+              const form = new FormData();
+              form.append("doc", file);
+              const res = await fetch("/api/extract-text", { method:"POST", body: form });
+              const json = await res.json();
+              if (!res.ok) { toast$("Could not read file: " + (json.error||"unknown error"), true); }
+              else { setQuickModal(p => ({ ...p, text: (p.text ? p.text + "\n\n" : "") + json.text, extracting: false })); toast$("Text extracted from " + file.name); return; }
+             } catch { toast$("File upload failed", true); }
+             setQuickModal(p => ({ ...p, extracting: false }));
+            }}/>
+          </label>
+         </div>
          <textarea value={quickModal.text} onChange={e => setQuickModal(p => ({ ...p, text: e.target.value }))}
           autoFocus
           placeholder={"Paste vendor package details here…\n\nExample:\nHotel: Taj Exotica, Maldives — Water Villa, 4N, MAP, ₹28,000/night\nFlight: AI-192 BOM→MLE 15 Jan | Return AI-193 19 Jan, Economy\nInclusions: Speedboat transfers, Breakfast & dinner, Snorkeling\nExclusions: Flights, Visa, Personal expenses\nDay 1: Arrival, check-in, welcome dinner\nDay 2: Snorkeling, dolphin cruise\n..."}
@@ -8776,8 +8798,8 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
         </div>
         <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
          <button onClick={() => setQuickModal(null)} style={{ padding:"9px 20px", border:"1px solid #CBD5E1", borderRadius:8, background:"#fff", color:"#64748B", fontSize:13, cursor:"pointer", fontWeight:600 }}>Cancel</button>
-         <button onClick={parseAndGenerate} disabled={quickModal.parsing}
-          style={{ padding:"9px 24px", border:"none", borderRadius:8, background:quickModal.parsing?"#94A3B8":"#15803D", color:"#fff", fontSize:13, cursor:quickModal.parsing?"not-allowed":"pointer", fontWeight:700, display:"flex", alignItems:"center", gap:8 }}>
+         <button onClick={parseAndGenerate} disabled={quickModal.parsing||quickModal.extracting}
+          style={{ padding:"9px 24px", border:"none", borderRadius:8, background:(quickModal.parsing||quickModal.extracting)?"#94A3B8":"#15803D", color:"#fff", fontSize:13, cursor:(quickModal.parsing||quickModal.extracting)?"not-allowed":"pointer", fontWeight:700, display:"flex", alignItems:"center", gap:8 }}>
           {quickModal.parsing
            ? <><span style={{ width:14,height:14,border:"2px solid rgba(255,255,255,.4)",borderTopColor:"#fff",borderRadius:"50%",display:"inline-block",animation:"spin .8s linear infinite" }}/> Generating…</>
            : "⚡ Generate Itinerary"}
@@ -11138,9 +11160,31 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
          )}
         </div>
         <div style={{ marginBottom:18 }}>
-         <label style={{ fontSize:12, fontWeight:700, color:"#374151", display:"block", marginBottom:5 }}>
-          Package Details <span style={{ fontWeight:400, color:"#94A3B8" }}>— paste email, PDF text, or type key info</span>
-         </label>
+         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:5 }}>
+          <label style={{ fontSize:12, fontWeight:700, color:"#374151" }}>
+           Package Details <span style={{ fontWeight:400, color:"#94A3B8" }}>— paste text or upload a document</span>
+          </label>
+          <label style={{ display:"flex", alignItems:"center", gap:5, padding:"5px 10px", border:"1px solid #CBD5E1", borderRadius:7, fontSize:11, fontWeight:600, color:"#374151", cursor:"pointer", background:quickModal.extracting?"#F1F5F9":"#fff", whiteSpace:"nowrap" }}>
+           {quickModal.extracting
+            ? <><span style={{ width:11,height:11,border:"2px solid #CBD5E1",borderTopColor:"#64748B",borderRadius:"50%",display:"inline-block",animation:"spin .8s linear infinite" }}/> Extracting…</>
+            : <>📎 Upload PDF / Word / TXT</>}
+           <input type="file" accept=".pdf,.doc,.docx,.txt,.rtf" style={{ display:"none" }} disabled={quickModal.extracting}
+            onChange={async e => {
+             const file = e.target.files?.[0]; if (!file) return;
+             e.target.value = "";
+             setQuickModal(p => ({ ...p, extracting: true }));
+             try {
+              const form = new FormData();
+              form.append("doc", file);
+              const res = await fetch("/api/extract-text", { method:"POST", body: form });
+              const json = await res.json();
+              if (!res.ok) { toast$("Could not read file: " + (json.error||"unknown error"), true); }
+              else { setQuickModal(p => ({ ...p, text: (p.text ? p.text + "\n\n" : "") + json.text, extracting: false })); toast$("Text extracted from " + file.name); return; }
+             } catch { toast$("File upload failed", true); }
+             setQuickModal(p => ({ ...p, extracting: false }));
+            }}/>
+          </label>
+         </div>
          <textarea value={quickModal.text} onChange={e => setQuickModal(p => ({ ...p, text: e.target.value }))}
           autoFocus
           placeholder={"Paste vendor package details here…\n\nExample:\nHotel: Taj Exotica, Maldives — Water Villa, 4N, MAP, ₹28,000/night\nFlight: AI-192 BOM→MLE 15 Jan | Return AI-193 19 Jan, Economy\nInclusions: Speedboat transfers, Breakfast & dinner, Snorkeling\nExclusions: Flights, Visa, Personal expenses\nDay 1: Arrival, check-in, welcome dinner\nDay 2: Snorkeling, dolphin cruise\n..."}
@@ -11148,8 +11192,8 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
         </div>
         <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
          <button onClick={() => setQuickModal(null)} style={{ padding:"9px 20px", border:"1px solid #CBD5E1", borderRadius:8, background:"#fff", color:"#64748B", fontSize:13, cursor:"pointer", fontWeight:600 }}>Cancel</button>
-         <button onClick={parseAndGenerate} disabled={quickModal.parsing}
-          style={{ padding:"9px 24px", border:"none", borderRadius:8, background:quickModal.parsing?"#94A3B8":"#15803D", color:"#fff", fontSize:13, cursor:quickModal.parsing?"not-allowed":"pointer", fontWeight:700, display:"flex", alignItems:"center", gap:8 }}>
+         <button onClick={parseAndGenerate} disabled={quickModal.parsing||quickModal.extracting}
+          style={{ padding:"9px 24px", border:"none", borderRadius:8, background:(quickModal.parsing||quickModal.extracting)?"#94A3B8":"#15803D", color:"#fff", fontSize:13, cursor:(quickModal.parsing||quickModal.extracting)?"not-allowed":"pointer", fontWeight:700, display:"flex", alignItems:"center", gap:8 }}>
           {quickModal.parsing
            ? <><span style={{ width:14,height:14,border:"2px solid rgba(255,255,255,.4)",borderTopColor:"#fff",borderRadius:"50%",display:"inline-block",animation:"spin .8s linear infinite" }}/> Generating…</>
            : "⚡ Generate Itinerary"}

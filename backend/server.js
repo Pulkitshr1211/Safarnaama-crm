@@ -624,6 +624,19 @@ app.delete("/api/leads/:id", async (req, res) => {
  if (error) return res.status(400).json({ error: error.message });
  res.json({ success: true });
 });
+// Extract raw text from an uploaded file (PDF, Word, TXT, image) — used by Quick Build
+app.post("/api/extract-text", withUpload(upload.single("doc")), async (req, res) => {
+ try {
+  if (!req.file) return res.status(400).json({ error: "No file uploaded" });
+  const text = await extractTextFromFile(req.file);
+  if (!text?.trim()) return res.status(422).json({ error: "Could not extract text from this file" });
+  res.json({ text: text.trim() });
+ } catch (e) {
+  console.error("[extract-text]", e.message);
+  res.status(500).json({ error: e.message });
+ }
+});
+
 app.post("/api/import/leads", withUpload(upload.single("doc")), async (req, res) => {
  try {
   const file = req.file;
