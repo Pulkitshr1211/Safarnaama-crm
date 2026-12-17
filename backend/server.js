@@ -30,7 +30,7 @@ const axios = require("axios");
 const { ImapFlow } = require("imapflow");
 const { simpleParser } = require("mailparser");
 const nodemailer = require("nodemailer");
-const pdfParse = require("pdf-parse");
+const { PDFParse } = require("pdf-parse");
 const mammoth = require("mammoth");
 const { createWorker } = require("tesseract.js");
 const XLSX = require("xlsx");
@@ -402,8 +402,9 @@ async function extractTextFromFile(file) {
  const filename = (file.originalname || "").toLowerCase();
  const mime = file.mimetype || "";
  if (filename.endsWith(".pdf") || mime === "application/pdf") {
-  const pdf = await pdfParse(file.buffer);
-  return pdf.text || "";
+  const parser = new PDFParse({ buffer: file.buffer });
+  const result = await parser.getText();
+  return result.text || "";
  }
  if (filename.endsWith(".docx") || filename.endsWith(".doc") || mime.includes("word")) {
   const result = await mammoth.extractRawText({ buffer: file.buffer });
