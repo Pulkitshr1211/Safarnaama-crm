@@ -193,6 +193,11 @@ const DEFAULT_BIZ_SETTINGS = {
  task_statuses:     ["Open","In Progress","Done"],
  task_priorities:   ["Low","Medium","High"],
  itin_statuses:     ["Draft","Shared with Client","Confirmed with Client","Archived"],
+ flight_classes:    ["Economy","Premium Economy","Business","First Class"],
+ meal_plans:        ["EP (Room Only)","CP (Breakfast)","MAP (Breakfast & Dinner)","AP (All Meals)"],
+ room_types:        ["Standard","Deluxe","Super Deluxe","Suite","Villa","Cottage"],
+ vehicle_types:     ["Sedan","SUV","Tempo Traveller","Innova Crysta","Coach (Bus)","Hatchback"],
+ airlines:          ["IndiGo","Air India","SpiceJet","Vistara","GoAir","AirAsia India","Akasa Air","Emirates","Etihad","Qatar Airways"],
  vendor_categories: ["Hotel","Resort","Villa","Tour Operator","DMC","Activity","Transport","Airline","Restaurant"],
  custom_destinations: [],
  custom_cities:       {},
@@ -664,7 +669,7 @@ const AddNewInline = ({ placeholder, onAdd, color="#1A6B8A" }) => {
  );
 };
 const Btn = ({ children, onClick, v="primary", icon, s, disabled, spin }) => {
- const VS = { primary:{background:"linear-gradient(135deg,#1A6B8A,#0D4D6B)",color:"#0F172A",border:"none"}, secondary:{background:"transparent",color:"#4FC3F7",border:"1px solid #D5E1EE"}, success:{background:"linear-gradient(135deg,#2E7D32,#1B5E20)",color:"#0F172A",border:"none"}, ghost:{background:"transparent",color:"#64748B",border:"none"}, danger:{background:"linear-gradient(135deg,#b71c1c,#7f0000)",color:"#0F172A",border:"none"} };
+ const VS = { primary:{background:"linear-gradient(135deg,#1A6B8A,#0D4D6B)",color:"#FFFFFF",border:"none"}, secondary:{background:"transparent",color:"#4FC3F7",border:"1px solid #D5E1EE"}, success:{background:"linear-gradient(135deg,#2E7D32,#1B5E20)",color:"#FFFFFF",border:"none"}, ghost:{background:"transparent",color:"#64748B",border:"none"}, danger:{background:"linear-gradient(135deg,#b71c1c,#7f0000)",color:"#FFFFFF",border:"none"} };
  return (
  <button onClick={onClick} disabled={disabled||spin} style={{...VS[v],padding:"8px 16px",borderRadius:8,cursor:(disabled||spin)?"not-allowed":"pointer",fontSize:12,fontWeight:600,display:"inline-flex",alignItems:"center",gap:5,fontFamily:"inherit",opacity:(disabled||spin)?.55:1,transition:"all .2s",...s}}>
  {spin ? <span style={{ display:"inline-block",width:12,height:12,border:"2px solid currentColor",borderTopColor:"transparent",borderRadius:"50%",animation:"spin .7s linear infinite" }}/> : icon ? <Icon name={icon} size={14}/> : null}
@@ -1243,7 +1248,7 @@ const [mediaData, , refreshMedia]       = useRefData(K("media_data"), "/api/medi
  const taxCalc = subtotal => Math.round(subtotal * ((bizSettings.tax_rate||5) / 100));
  const unread = notifs.filter(n => !n.read).length;
  const currentUser = users.find(u => u.id === currentUserId) || users[0] || { id:"", name:"", role:"User" };
- const isAdmin = (currentUser.role || "").toLowerCase() === "admin";
+ const isAdmin = ((authUser?.role || currentUser.role || "").toLowerCase() === "admin");
  const currentRole = roles.find(r => r.name === currentUser.role);
  const userPerms = new Set(isAdmin ? ALL_PERMS : (currentRole?.permissions?.length ? currentRole.permissions : ["leads","tasks","quotes","chat"]));
  const hasPermission = perm => userPerms.has(perm);
