@@ -7895,6 +7895,8 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
  };
  const [view, setView] = useState("list"); // "list" | "edit" | "simple"
  const [itinSearch, setItinSearch] = useState("");
+ const [itinGroupBy, setItinGroupBy] = useState("lead");   // "lead" | "destination" | "month"
+ const [itinSortBy, setItinSortBy]   = useState("newest"); // "newest" | "oldest" | "az"
  const [itin, setItin] = useState(EMPTY_ITIN);
  const [tab, setTab] = useState("days");
  const [aiLoading, setAiLoading] = useState(false);
@@ -8339,25 +8341,50 @@ Rules:
  // LIST VIEW
  // ══════════════════════════════════════════════════════════════════════════════
  if (view === "list") {
-  const grouped = itineraries.reduce((acc, it) => {
-   const key = it.lead_id || `standalone_${it.id}`;
-   const label = it.lead_name || "Standalone";
-   if (!acc[key]) acc[key] = { key, label, lead_id: it.lead_id, items: [] };
-   acc[key].items.push(it);
-   return acc;
-  }, {});
-  const groups = Object.values(grouped).sort((a,b) => {
-   if (a.lead_id && !b.lead_id) return -1;
-   if (!a.lead_id && b.lead_id) return 1;
-   return a.label.localeCompare(b.label);
-  }).map(g => {
-   const sorted = g.items
-    .map(it => ({ ...it, numericVersion: Number(it.version||0), createdAtMs: new Date(it.created_at || 0).getTime() }))
-    .sort((a,b) => (a.numericVersion || a.createdAtMs) - (b.numericVersion || b.createdAtMs));
-   return {
-    ...g,
-    items: sorted.map((it, idx) => ({ ...it, displayVersion: it.numericVersion || idx + 1 })),
-   };
+  const sortItems = items => {
+   const enriched = items.map(it => ({ ...it, _ms: new Date(it.created_at || 0).getTime() }));
+   if (itinSortBy === "oldest")  return enriched.sort((a,b) => a._ms - b._ms);
+   if (itinSortBy === "az")      return enriched.sort((a,b) => (a.destination||a.title||"").localeCompare(b.destination||b.title||""));
+   return enriched.sort((a,b) => b._ms - a._ms); // newest first (default)
+  };
+
+  let groups = [];
+  if (itinGroupBy === "destination") {
+   const acc = {};
+   itineraries.forEach(it => {
+    const key = (it.destination || "No Destination").trim();
+    if (!acc[key]) acc[key] = { key, label: key, lead_id: null, items: [] };
+    acc[key].items.push(it);
+   });
+   groups = Object.values(acc).sort((a,b) => a.label.localeCompare(b.label));
+  } else if (itinGroupBy === "month") {
+   const acc = {};
+   itineraries.forEach(it => {
+    const d = it.created_at ? new Date(it.created_at) : null;
+    const key = d ? `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}` : "unknown";
+    const label = d ? d.toLocaleDateString("en-IN", { month:"long", year:"numeric" }) : "Unknown Date";
+    if (!acc[key]) acc[key] = { key, label, lead_id: null, items: [] };
+    acc[key].items.push(it);
+   });
+   groups = Object.values(acc).sort((a,b) => b.key.localeCompare(a.key)); // newest month first
+  } else {
+   // default: group by lead
+   const acc = {};
+   itineraries.forEach(it => {
+    const key = it.lead_id || `standalone_${it.id}`;
+    const label = it.lead_name || "Standalone";
+    if (!acc[key]) acc[key] = { key, label, lead_id: it.lead_id, items: [] };
+    acc[key].items.push(it);
+   });
+   groups = Object.values(acc).sort((a,b) => {
+    if (a.lead_id && !b.lead_id) return -1;
+    if (!a.lead_id && b.lead_id) return 1;
+    return a.label.localeCompare(b.label);
+   });
+  }
+  groups = groups.map(g => {
+   const sorted = sortItems(g.items);
+   return { ...g, items: sorted.map((it, idx) => ({ ...it, displayVersion: Number(it.version||0) || idx + 1 })) };
   });
 
   const itinQ = itinSearch.toLowerCase();
@@ -8379,8 +8406,22 @@ Rules:
      <div style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap" }}>
       {itineraries.length > 0 && (
        <input value={itinSearch} onChange={e=>setItinSearch(e.target.value)} placeholder="Search itineraries…"
-        style={{ ...IS, padding:"7px 12px", fontSize:13, width:220 }}/>
+        style={{ ...IS, padding:"7px 12px", fontSize:13, width:200 }}/>
       )}
+      {itineraries.length > 0 && (<>
+       <select value={itinGroupBy} onChange={e=>setItinGroupBy(e.target.value)}
+        style={{ ...IS, padding:"7px 10px", fontSize:12, color:"#334155", cursor:"pointer" }}>
+        <option value="lead">Group: Lead</option>
+        <option value="destination">Group: Destination</option>
+        <option value="month">Group: Month</option>
+       </select>
+       <select value={itinSortBy} onChange={e=>setItinSortBy(e.target.value)}
+        style={{ ...IS, padding:"7px 10px", fontSize:12, color:"#334155", cursor:"pointer" }}>
+        <option value="newest">Sort: Newest</option>
+        <option value="oldest">Sort: Oldest</option>
+        <option value="az">Sort: A–Z</option>
+       </select>
+      </>)}
       <Btn v="primary" icon="itinerary" onClick={() => setNewItinModal(true)}>
        + New Itinerary
       </Btn>
@@ -8461,9 +8502,13 @@ Rules:
               <div>
                <div style={{ fontSize:13, fontWeight:700, color:"#0F172A" }}>{it.title || "Untitled Itinerary"}</div>
                <div style={{ fontSize:11, color:"#64748B", marginTop:5 }}>{it.destination || "Destination not set"}</div>
+               {it.created_at && <div style={{ fontSize:10, color:"#94A3B8", marginTop:2 }}>{new Date(it.created_at).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}</div>}
               </div>
               <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:4 }}>
-               <span style={{ fontSize:11, color:"#334155", fontWeight:700, background:"#E3F6FC", padding:"4px 8px", borderRadius:999 }}>{`Version ${it.displayVersion || it.version || 1}`}</span>
+               {it.generated_html
+                ? <span style={{ fontSize:11, color:"#4338CA", fontWeight:700, background:"#EEF2FF", padding:"4px 8px", borderRadius:999 }}>⚡ Quick</span>
+                : <span style={{ fontSize:11, color:"#334155", fontWeight:700, background:"#E3F6FC", padding:"4px 8px", borderRadius:999 }}>{`Version ${it.displayVersion || it.version || 1}`}</span>
+               }
                <Badge status={it.status || "Draft"}/>
               </div>
              </div>
@@ -8489,24 +8534,33 @@ Rules:
               </div>
              )}
              <div style={{ display:"flex", gap:8, flexWrap:"wrap", alignItems:"center" }}>
-              {onPreview && <button title="Preview itinerary" onClick={()=>onPreview("itinerary",it)} style={{ background:"none", border:"1px solid #e2e8f0", cursor:"pointer", padding:"5px 8px", borderRadius:6, color:"#64748b", display:"flex", alignItems:"center", gap:4, fontSize:11 }}><svg viewBox="0 0 24 24" width={14} height={14} fill="currentColor"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>Preview</button>}
-              <Btn v="primary" s={{ flex:1 }} icon="edit" onClick={() => {
-               const { displayVersion, numericVersion, createdAtMs, ...cleanIt } = it;
-               let imgs = null;
-               try { imgs = JSON.parse(localStorage.getItem(`sfn_itin_imgs_${cleanIt.id}`) || 'null'); } catch {}
-               setItin({
-                ...cleanIt,
-                cover_image_url: imgs?.cover || cleanIt.cover_image_url || "",
-                hotels: hotelsFrom(cleanIt.hotels).map((h, i) => ({ ...h, image_url: imgs?.hotels?.[i] || h.image_url || "" })),
-                option2_hotels: hotelsFrom(cleanIt.option2_hotels).map((h, i) => ({ ...h, image_url: imgs?.o2hotels?.[i] || h.image_url || "" })),
-                flights: Array.isArray(cleanIt.flights) ? cleanIt.flights : [],
-                days: Array.isArray(cleanIt.days) ? cleanIt.days.map((d, i) => ({ ...d, image_url: imgs?.days?.[i] || d.image_url || "" })) : [],
-               });
-               setView("edit");
-               setTab("days");
-              }}>
-               Edit
-              </Btn>
+              {it.generated_html ? (
+               <Btn v="primary" s={{ flex:1 }} onClick={() => {
+                const blob = new Blob([it.generated_html], { type:"text/html;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                window.open(url, "_blank");
+                setTimeout(() => URL.revokeObjectURL(url), 300000);
+               }}>👁 View HTML</Btn>
+              ) : (<>
+               {onPreview && <button title="Preview itinerary" onClick={()=>onPreview("itinerary",it)} style={{ background:"none", border:"1px solid #e2e8f0", cursor:"pointer", padding:"5px 8px", borderRadius:6, color:"#64748b", display:"flex", alignItems:"center", gap:4, fontSize:11 }}><svg viewBox="0 0 24 24" width={14} height={14} fill="currentColor"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>Preview</button>}
+               <Btn v="primary" s={{ flex:1 }} icon="edit" onClick={() => {
+                const { displayVersion, numericVersion, createdAtMs, _ms, ...cleanIt } = it;
+                let imgs = null;
+                try { imgs = JSON.parse(localStorage.getItem(`sfn_itin_imgs_${cleanIt.id}`) || 'null'); } catch {}
+                setItin({
+                 ...cleanIt,
+                 cover_image_url: imgs?.cover || cleanIt.cover_image_url || "",
+                 hotels: hotelsFrom(cleanIt.hotels).map((h, i) => ({ ...h, image_url: imgs?.hotels?.[i] || h.image_url || "" })),
+                 option2_hotels: hotelsFrom(cleanIt.option2_hotels).map((h, i) => ({ ...h, image_url: imgs?.o2hotels?.[i] || h.image_url || "" })),
+                 flights: Array.isArray(cleanIt.flights) ? cleanIt.flights : [],
+                 days: Array.isArray(cleanIt.days) ? cleanIt.days.map((d, i) => ({ ...d, image_url: imgs?.days?.[i] || d.image_url || "" })) : [],
+                });
+                setView("edit");
+                setTab("days");
+               }}>
+                Edit
+               </Btn>
+              </>)}
               <Btn v="ghost" s={{ flex:1, minWidth:120 }} icon="close" onClick={() => {
                if (window.confirm("Delete this itinerary version?")) {
                 setItineraries(p => p.filter(x => x.id !== it.id));
@@ -8738,6 +8792,13 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
         </div>
         <div style={{ padding:"14px 24px", borderTop:"1px solid #E6ECF5", display:"flex", gap:10, justifyContent:"flex-end", flexShrink:0, flexWrap:"wrap" }}>
          <button onClick={() => setQuickModal(p=>({...p, html:null}))} style={{ padding:"9px 18px", border:"1px solid #CBD5E1", borderRadius:8, background:"#fff", color:"#64748B", fontSize:13, cursor:"pointer", fontWeight:600 }}>← Edit Details</button>
+         <button onClick={() => {
+          const lead = leads.find(l => l.id === quickModal.lead_id) || {};
+          const newItin = { id:`ITN${Date.now().toString().slice(-6)}`, lead_id:quickModal.lead_id||"", lead_name:lead.name||"", destination:lead.destination||"", title:`Quick — ${lead.destination||"Itinerary"} (${new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short"})})`, generated_html:quickModal.html, status:"Draft", created_at:new Date().toISOString(), flights:[], hotels:[], days:[], inclusions:[], exclusions:[], highlights:[], option2_hotels:[], option2_inclusions:[], option2_exclusions:[] };
+          setItineraries(p => [newItin, ...p]);
+          toast$("Itinerary saved!");
+          setQuickModal(null);
+         }} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#15803D", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>💾 Save to Itineraries</button>
          <button onClick={emailQuick} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#1A6B8A", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>✉ Email to Lead</button>
          <button onClick={printQuick} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#0F172A", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>🖨 Print / Save PDF</button>
         </div>
@@ -11106,6 +11167,13 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
         <div style={{ padding:"14px 24px", borderTop:"1px solid #E6ECF5", display:"flex", gap:10, justifyContent:"flex-end", flexShrink:0, flexWrap:"wrap" }}>
          <button onClick={() => setQuickModal(p=>({...p, html:null}))} style={{ padding:"9px 18px", border:"1px solid #CBD5E1", borderRadius:8, background:"#fff", color:"#64748B", fontSize:13, cursor:"pointer", fontWeight:600 }}>← Edit Details</button>
          <button onClick={emailQuick} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#1A6B8A", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>✉ Email to Lead</button>
+         <button onClick={() => {
+          const lead = leads.find(l => l.id === quickModal.lead_id) || {};
+          const newItin = { id:`ITN${Date.now().toString().slice(-6)}`, lead_id:quickModal.lead_id||"", lead_name:lead.name||"", destination:lead.destination||"", title:`Quick — ${lead.destination||"Itinerary"} (${new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short"})})`, generated_html:quickModal.html, status:"Draft", created_at:new Date().toISOString(), flights:[], hotels:[], days:[], inclusions:[], exclusions:[], highlights:[], option2_hotels:[], option2_inclusions:[], option2_exclusions:[] };
+          setItineraries(p => [newItin, ...p]);
+          toast$("Itinerary saved!");
+          setQuickModal(null);
+         }} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#15803D", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>💾 Save to Itineraries</button>
          <button onClick={printQuick} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#0F172A", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>🖨 Print / Save PDF</button>
         </div>
        </>
