@@ -742,6 +742,18 @@ function genPackageVoucherHTML(v, template, biz) {
   const notesHTML = v.special_notes?`<p style="margin-top:12px;font-size:12px;color:#555;padding:10px 12px;background:#f9fafb;border-radius:6px;border-left:3px solid ${brand}"><strong>Notes:</strong> ${v.special_notes}</p>`:"";
   const summaryFields = [["Guest",v.client_name],["Destination",v.destination],["Duration",v.duration],["Travel Date",travelDate],["Return Date",returnDate],["Guests",guestStr]].filter(([,val])=>val);
   const summaryGrid = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px;border-top:1px solid rgba(255,255,255,.2);padding-top:12px">${summaryFields.map(([l,val])=>`<div><div style="font-size:9px;text-transform:uppercase;letter-spacing:1px;opacity:.7">${l}</div><div style="font-size:12px;font-weight:600;margin-top:2px">${val}</div></div>`).join("")}</div>`;
+  if (template==="Modern") {
+    const accent="#2563eb";
+    const sflds = summaryFields.map(([l,val])=>`<div style="background:#f9fafb;border-radius:10px;padding:12px 14px"><div style="font-size:9px;text-transform:uppercase;letter-spacing:1px;color:#9ca3af">${l}</div><div style="font-size:14px;font-weight:700;color:#111;margin-top:3px">${val}</div></div>`).join("");
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Package Voucher ${v.voucher_no||""}</title></head><body style="margin:0;padding:0;font-family:'Segoe UI',Arial,sans-serif;background:#f0f4f8"><div style="max-width:680px;margin:30px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.1)"><div style="background:linear-gradient(135deg,${accent},#1d4ed8);color:#fff;padding:28px 32px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px"><div style="font-size:20px;font-weight:800">${co}</div><div style="font-size:11px;font-weight:700;background:rgba(255,255,255,.2);border-radius:20px;padding:5px 14px">📦 PACKAGE VOUCHER</div></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px"><div style="background:rgba(255,255,255,.12);border-radius:8px;padding:10px 12px"><div style="font-size:9px;text-transform:uppercase;letter-spacing:1px;opacity:.7">Voucher #</div><div style="font-size:12px;font-weight:700;margin-top:2px">${v.voucher_no||""}</div></div>${summaryFields.slice(0,5).map(([l,val])=>`<div style="background:rgba(255,255,255,.12);border-radius:8px;padding:10px 12px"><div style="font-size:9px;text-transform:uppercase;letter-spacing:1px;opacity:.7">${l}</div><div style="font-size:12px;font-weight:700;margin-top:2px">${val}</div></div>`).join("")}</div></div><div style="padding:24px 32px">${sectionsHTML}${notesHTML}</div><div style="background:#f9fafb;padding:12px 32px;text-align:center;font-size:11px;color:#9ca3af">Issued by ${co} | Emergency: ${ec}</div></div></body></html>`;
+  }
+  if (template==="Luxury") {
+    const lbrand="#1a1408";
+    const lgold="#D4AF37";
+    const sflds = summaryFields.map(([l,val])=>`<div style="background:rgba(212,175,55,.08);border:1px solid rgba(212,175,55,.2);border-radius:6px;padding:10px 14px"><div style="font-size:9px;text-transform:uppercase;letter-spacing:2px;color:${lgold};margin-bottom:3px">${l}</div><div style="font-size:14px;font-weight:600;color:#f0e6c8">${val}</div></div>`).join("");
+    const lsectionsHTML = sectionsHTML.replace(/background:#f0f9ff/g,"background:#1f1a0d").replace(/background:#f5f3ff/g,"background:#1a1020").replace(/background:#ecfeff/g,"background:#0d1a1f").replace(/background:#fffbeb/g,"background:#1a1800").replace(/background:#f0fdf4/g,"background:#0d1a12").replace(/color:#111/g,"color:#f0e6c8").replace(/color:#0369a1/g,`color:${lgold}`).replace(/color:#7c3aed/g,`color:${lgold}`).replace(/color:#0891b2/g,`color:${lgold}`).replace(/color:#d97706/g,`color:${lgold}`).replace(/color:#16a34a/g,`color:${lgold}`).replace(/color:#374151/g,"color:#c8b887").replace(/color:#64748b/g,"color:#8B7340").replace(/border:1px solid #e5e7eb/g,"border:1px solid rgba(212,175,55,.2)").replace(/border-bottom:1px solid #f1f5f9/g,"border-bottom:1px solid rgba(212,175,55,.15)");
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Package Voucher ${v.voucher_no||""}</title></head><body style="margin:0;padding:0;font-family:Georgia,serif;background:#0a0a0a"><div style="max-width:680px;margin:30px auto;border:1px solid ${lgold};background:${lbrand};overflow:hidden"><div style="height:4px;background:linear-gradient(90deg,#8B6914,${lgold},#8B6914)"></div><div style="padding:28px 32px;border-bottom:1px solid rgba(212,175,55,.2)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px"><div style="font-size:22px;letter-spacing:3px;color:${lgold}">${co.toUpperCase()}</div><div style="border:1px solid ${lgold};padding:5px 16px;font-size:11px;letter-spacing:3px;text-transform:uppercase;color:${lgold}">Package Voucher</div></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">${summaryFields.map(([l,val])=>`<div><div style="font-size:9px;text-transform:uppercase;letter-spacing:1px;color:#8B6914">${l}</div><div style="font-size:13px;font-weight:600;color:#f0e6c8;margin-top:3px">${val}</div></div>`).join("")}</div><div style="font-size:10px;color:rgba(212,175,55,.4);margin-top:12px">Voucher # ${v.voucher_no||""}</div></div><div style="padding:22px 32px">${lsectionsHTML}${v.special_notes?`<p style="margin-top:12px;font-size:12px;color:#c8b887;padding:10px 12px;border-left:3px solid ${lgold}"><strong>Notes:</strong> ${v.special_notes}</p>`:""}</div><div style="height:4px;background:linear-gradient(90deg,#8B6914,${lgold},#8B6914)"></div><div style="text-align:center;padding:10px;font-size:10px;letter-spacing:1px;color:#5a4a2a">Issued by ${co} | Emergency: ${ec}</div></div></body></html>`;
+  }
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Package Voucher ${v.voucher_no||""}</title></head><body style="margin:0;padding:0;font-family:Arial,sans-serif;background:#fff;color:#222"><div style="max-width:680px;margin:30px auto;border:2px solid ${brand};border-radius:4px;overflow:hidden"><div style="background:${brand};color:#fff;padding:20px 28px"><div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:20px;font-weight:700">${co}</div><div style="font-size:12px;font-weight:700;background:rgba(255,255,255,.15);padding:5px 14px;border-radius:20px">📦 PACKAGE VOUCHER</div></div>${summaryGrid}<div style="font-size:10px;opacity:.6;margin-top:8px">Voucher # ${v.voucher_no||""}</div></div><div style="padding:22px 28px">${sectionsHTML}${notesHTML}</div><div style="background:#f0f9ff;padding:11px 28px;font-size:11px;color:#666;border-top:1px solid #e0e7ef;text-align:center">Issued by ${co} | Emergency: ${ec}</div></div></body></html>`;
 }
 function genTypedVoucherHTML(v, vtype, template, biz) {
@@ -2747,8 +2759,12 @@ Leave a field as empty string if not found. Only include array items that have a
          form.append("doc", file);
          const res = await fetch("/api/extract-text", { method:"POST", body: form });
          const json = await res.json();
-         if (!res.ok) toast$("Could not read file: " + (json.error||"unknown"), true);
-         else { updD("promptText", (d.promptText ? d.promptText + "\n\n" : "") + json.text); toast$("Text extracted from " + file.name); return; }
+         if (!res.ok) { toast$("Could not read file: " + (json.error||"unknown"), true); }
+         else {
+          setModal(p=>({...p, data:{...p.data, promptText:(p.data.promptText ? p.data.promptText+"\n\n" : "")+json.text, extracting:false}}));
+          toast$("Text extracted from " + file.name);
+          return;
+         }
         } catch { toast$("File upload failed", true); }
         updD("extracting", false);
        }}/>
@@ -8762,7 +8778,13 @@ Rules:
                 ? <span style={{ fontSize:11, color:"#4338CA", fontWeight:700, background:"#EEF2FF", padding:"4px 8px", borderRadius:999 }}>⚡ Quick</span>
                 : <span style={{ fontSize:11, color:"#334155", fontWeight:700, background:"#E3F6FC", padding:"4px 8px", borderRadius:999 }}>{`Version ${it.displayVersion || it.version || 1}`}</span>
                }
-               <Badge status={it.status || "Draft"}/>
+               <select
+                value={it.status || "Draft"}
+                onChange={e => setItineraries(p => p.map(x => x.id === it.id ? {...x, status: e.target.value} : x))}
+                onClick={e => e.stopPropagation()}
+                style={{ fontSize:11, fontWeight:600, border:"1px solid #E2E8F0", borderRadius:6, padding:"3px 6px", cursor:"pointer", background:"#fff", color: it.status==="Confirmed with Client"?"#15803D":it.status==="Shared with Client"?"#1D4ED8":it.status==="Archived"?"#6B7280":"#374151" }}>
+                {itinStatuses.map(s => <option key={s} value={s}>{s}</option>)}
+               </select>
               </div>
              </div>
              <div style={{ fontSize:11, color:"#64748B", display:"grid", gridTemplateColumns:"repeat(2, minmax(0, 1fr))", gap:8 }}>
