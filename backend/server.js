@@ -402,7 +402,7 @@ async function extractTextFromFile(file) {
  const filename = (file.originalname || "").toLowerCase();
  const mime = file.mimetype || "";
  if (filename.endsWith(".pdf") || mime === "application/pdf") {
-  const parser = new PDFParse({ buffer: file.buffer });
+  const parser = new PDFParse({ data: file.buffer });
   const result = await parser.getText();
   return result.text || "";
  }
