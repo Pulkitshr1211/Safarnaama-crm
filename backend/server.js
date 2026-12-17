@@ -397,6 +397,17 @@ async function ensureOcr() {
  if (ocrWorker) return;
  ocrWorker = await createWorker("eng");
 }
+function cleanExtractedText(raw) {
+ return raw
+  .replace(/\r\n/g, "\n")
+  .replace(/\r/g, "\n")
+  // collapse runs of 3+ blank lines to 2
+  .replace(/\n{3,}/g, "\n\n")
+  // remove lines that are only whitespace/dashes/underscores (PDF artifact lines)
+  .replace(/^[\s\-_=]{0,3}$/gm, "")
+  .replace(/\n{3,}/g, "\n\n")
+  .trim();
+}
 async function extractTextFromFile(file) {
  if (!file) return "";
  const filename = (file.originalname || "").toLowerCase();
@@ -404,11 +415,18 @@ async function extractTextFromFile(file) {
  if (filename.endsWith(".pdf") || mime === "application/pdf") {
   const parser = new PDFParse({ data: file.buffer });
   const result = await parser.getText();
-  return result.text || "";
+  const raw = result.text || "";
+  const cleaned = cleanExtractedText(raw);
+  console.log(`[extract-text] PDF "${file.originalname}" → ${cleaned.length} chars extracted`);
+  if (cleaned.length < 80) {
+   // likely a scanned/image-based PDF — throw a clear error
+   throw new Error("PDF appears to be image-based (scanned). Text extraction returned almost nothing. Please copy-paste the content manually into the text box.");
+  }
+  return cleaned;
  }
  if (filename.endsWith(".docx") || filename.endsWith(".doc") || mime.includes("word")) {
   const result = await mammoth.extractRawText({ buffer: file.buffer });
-  return result.value || "";
+  return cleanExtractedText(result.value || "");
  }
  if (filename.endsWith(".xls") || filename.endsWith(".xlsx") || mime.includes("spreadsheet") || mime.includes("excel")) {
   const workbook = XLSX.read(file.buffer, { type: "buffer" });

@@ -8638,12 +8638,13 @@ Rules:
      const pax = `${lead.pax||2} Adults${lead.kids?` + ${lead.kids} Children`:""}`;
      const pd = bizSettings?.payment_details || {};
      const contentHtml = await askClaude(
-      `You are formatting a travel itinerary. Output ONLY the HTML content sections below (no <html>, <head>, <style>, <body> tags — just the section divs).
+      `You are a travel document formatter. Your ONLY job is to convert the provided package details into clean HTML sections. You must NOT invent, add, or assume any information that is not explicitly present in the input below.
 
 Customer: ${lead.name||"Guest"} | Destination: ${lead.destination||""} | Travel: ${lead.travel_date||""} to ${lead.end_date||""} | ${pax}
 
-VENDOR PACKAGE DETAILS (preserve EVERY detail — all hotel options, optional tours, pricing, notes, terms):
+=== PACKAGE DETAILS (use ONLY this content — do not invent anything) ===
 ${quickModal.text}
+=== END OF PACKAGE DETAILS ===
 
 Output HTML sections using ONLY these CSS classes (already defined in the template):
 - <div class="section"><h2 class="sec-head">Title</h2>...</div> — for each major section
@@ -8653,21 +8654,23 @@ Output HTML sections using ONLY these CSS classes (already defined in the templa
 - <ul class="exc-list"><li>item</li></ul> — for exclusions (✗ styled red)
 - <div class="note-box">text</div> — for notes, important info, terms
 
-Sections to include (only those present in the input):
-1. Package Highlights / Overview (brief summary)
-2. Day-by-Day Itinerary (all days)
-3. Accommodation Options (if multiple options like Option 1/2/3, use a table)
-4. Inclusions
-5. Exclusions
-6. Optional Tours / Activities (if any — preserve all details and pricing)
-7. Package Pricing (if pricing info present — use table)
-8. Important Notes / Terms & Conditions (ALL remaining notes and special info)
+Sections to include (ONLY sections that have actual content in the input above):
+1. Package Highlights / Overview (brief summary from the input)
+2. Day-by-Day Itinerary (all days mentioned in input)
+3. Accommodation Options (if hotels/options are listed — use a table if multiple options)
+4. Inclusions (only what is listed in the input)
+5. Exclusions (only what is listed in the input)
+6. Optional Tours / Activities (if mentioned in input — preserve all details and pricing)
+7. Package Pricing (if pricing info is present in the input — use table)
+8. Important Notes / Terms & Conditions (preserve ALL notes and terms from the input)
 
-Rules:
+CRITICAL RULES:
+- Use ONLY information from the package details above — do not invent hotels, days, prices or activities
 - Preserve EVERY detail from the input — do not summarize or skip anything
-- If input has a comparison table (Option 1 vs 2 vs 3), render as <table class="pkg-table">
+- If the input mentions specific hotel names, use exactly those names
+- If a section is not mentioned in the input, skip it entirely
 - Output ONLY the HTML section divs. No DOCTYPE, no html/head/body tags, no inline styles.`,
-      "Output ONLY HTML section divs using the specified CSS classes. No DOCTYPE, no html/head/body/style tags, no inline styles, no markdown.",
+      "Output ONLY HTML section divs using the specified CSS classes. Use ONLY information from the provided package details — do not invent anything. No DOCTYPE, no html/head/body/style tags, no inline styles, no markdown.",
       8000
      );
      const cleanContent = contentHtml.replace(/^```html?\s*/i,"").replace(/```\s*$/,"").trim();
@@ -11028,12 +11031,13 @@ body{padding-bottom:80px}
      const pd = bizSettings?.payment_details || {};
      // Ask Claude ONLY for the content sections — no HTML/CSS boilerplate (saves ~2500 tokens, prevents truncation)
      const contentHtml = await askClaude(
-      `You are formatting a travel itinerary. Output ONLY the HTML content sections below (no <html>, <head>, <style>, <body> tags — just the section divs).
+      `You are a travel document formatter. Your ONLY job is to convert the provided package details into clean HTML sections. You must NOT invent, add, or assume any information that is not explicitly present in the input below.
 
 Customer: ${lead.name||"Guest"} | Destination: ${lead.destination||""} | Travel: ${lead.travel_date||""} to ${lead.end_date||""} | ${pax}
 
-VENDOR PACKAGE DETAILS (preserve EVERY detail — all hotel options, optional tours, pricing, notes, terms):
+=== PACKAGE DETAILS (use ONLY this content — do not invent anything) ===
 ${quickModal.text}
+=== END OF PACKAGE DETAILS ===
 
 Output HTML sections using ONLY these CSS classes (already defined in the template):
 - <div class="section"><h2 class="sec-head">Title</h2>...</div> — for each major section
@@ -11043,21 +11047,23 @@ Output HTML sections using ONLY these CSS classes (already defined in the templa
 - <ul class="exc-list"><li>item</li></ul> — for exclusions (✗ styled red)
 - <div class="note-box">text</div> — for notes, important info, terms
 
-Sections to include (only those present in the input):
-1. Package Highlights / Overview (brief summary)
-2. Day-by-Day Itinerary (all days)
-3. Accommodation Options (if multiple options like Option 1/2/3, use a table)
-4. Inclusions
-5. Exclusions
-6. Optional Tours / Activities (if any — preserve all details and pricing)
-7. Package Pricing (if pricing info present — use table)
-8. Important Notes / Terms & Conditions (ALL remaining notes and special info)
+Sections to include (ONLY sections that have actual content in the input above):
+1. Package Highlights / Overview (brief summary from the input)
+2. Day-by-Day Itinerary (all days mentioned in input)
+3. Accommodation Options (if hotels/options are listed — use a table if multiple options)
+4. Inclusions (only what is listed in the input)
+5. Exclusions (only what is listed in the input)
+6. Optional Tours / Activities (if mentioned in input — preserve all details and pricing)
+7. Package Pricing (if pricing info is present in the input — use table)
+8. Important Notes / Terms & Conditions (preserve ALL notes and terms from the input)
 
-Rules:
+CRITICAL RULES:
+- Use ONLY information from the package details above — do not invent hotels, days, prices or activities
 - Preserve EVERY detail from the input — do not summarize or skip anything
-- If input has a comparison table (Option 1 vs 2 vs 3), render as <table class="pkg-table">
+- If the input mentions specific hotel names, use exactly those names
+- If a section is not mentioned in the input, skip it entirely
 - Output ONLY the HTML section divs. No DOCTYPE, no html/head/body tags, no inline styles.`,
-      "Output ONLY HTML section divs using the specified CSS classes. No DOCTYPE, no html/head/body/style tags, no inline styles, no markdown.",
+      "Output ONLY HTML section divs using the specified CSS classes. Use ONLY information from the provided package details — do not invent anything. No DOCTYPE, no html/head/body/style tags, no inline styles, no markdown.",
       8000
      );
      // Build the full document by wrapping content in our pre-built template
