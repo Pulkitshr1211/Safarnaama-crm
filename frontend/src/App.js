@@ -192,7 +192,7 @@ const DEFAULT_BIZ_SETTINGS = {
  quote_statuses:    ["Quote Requested","Quote Received","Quote Sent","Confirmed","Cancelled"],
  task_statuses:     ["Open","In Progress","Done"],
  task_priorities:   ["Low","Medium","High"],
- itin_statuses:     ["Draft","Confirmed","Sent","Archived"],
+ itin_statuses:     ["Draft","Shared with Client","Confirmed with Client","Archived"],
  vendor_categories: ["Hotel","Resort","Villa","Tour Operator","DMC","Activity","Transport","Airline","Restaurant"],
  custom_destinations: [],
  custom_cities:       {},
@@ -716,9 +716,24 @@ function genPackageVoucherHTML(v, template, biz) {
   const inclArr = v.inclusions||[];
   const exclArr = v.exclusions||[];
   let sectionsHTML = "";
-  if (v.hotel) sectionsHTML += makeSection("🏨","Accommodation", makeTbl([["Hotel",v.hotel],["Room Type",v.room_type],["Meal Plan",v.meal_plan],["Check-In",travelDate],["Check-Out",returnDate]]), "#f0f9ff");
-  if (v.airline||v.flight_no) sectionsHTML += makeSection("✈️","Flight", makeTbl([["Airline",v.airline],["Flight No",v.flight_no],["PNR",v.pnr],["Route",v.from&&v.to?`${v.from} → ${v.to}`:""],["Date",travelDate],["Class",v.travel_class]]), "#f5f3ff");
-  if (v.vehicle_type||v.pickup_from) sectionsHTML += makeSection("🚗","Transfers", makeTbl([["Vehicle",v.vehicle_type],["Pickup From",v.pickup_from],["Drop To",v.drop_to]]), "#ecfeff");
+  // Hotel stays — support both legacy flat fields and new hotel_stays array
+  const hotelStays = Array.isArray(v.hotel_stays) && v.hotel_stays.some(s=>s.hotel)
+   ? v.hotel_stays.filter(s=>s.hotel)
+   : v.hotel ? [{ hotel:v.hotel, destination:v.destination, room_type:v.room_type, meal_plan:v.meal_plan, check_in:travelDate, check_out:returnDate }] : [];
+  if (hotelStays.length) sectionsHTML += makeSection("🏨", hotelStays.length>1?"Accommodation (Multiple Stays)":"Accommodation",
+   hotelStays.map((s,i)=>(hotelStays.length>1?`<div style="font-size:11px;font-weight:700;color:#0369a1;padding:6px 12px 2px">Stay ${i+1}</div>`:"")+makeTbl([["Hotel",s.hotel],["Room Type",s.room_type],["Meal Plan",s.meal_plan],["Check-In",s.check_in],["Check-Out",s.check_out],["Booking Ref",s.booking_ref]])).join(""), "#f0f9ff");
+  // Flights — support both legacy flat fields and new flights array
+  const flightList = Array.isArray(v.flights) && v.flights.some(f=>f.airline||f.flight_no)
+   ? v.flights.filter(f=>f.airline||f.flight_no)
+   : (v.airline||v.flight_no) ? [{ airline:v.airline, flight_no:v.flight_no, pnr:v.pnr, from:v.from, to:v.to, date:travelDate, travel_class:v.travel_class }] : [];
+  if (flightList.length) sectionsHTML += makeSection("✈️", flightList.length>1?"Flights":"Flight",
+   flightList.map((f,i)=>(flightList.length>1?`<div style="font-size:11px;font-weight:700;color:#7c3aed;padding:6px 12px 2px">Flight ${i+1}</div>`:"")+makeTbl([["Airline",f.airline],["Flight No",f.flight_no],["PNR",f.pnr],["Route",f.from&&f.to?`${f.from} → ${f.to}`:""],["Date",f.date||travelDate],["Class",f.travel_class||f.class]])).join(""), "#f5f3ff");
+  // Transfers — support both legacy flat fields and new transfers array
+  const transferList = Array.isArray(v.transfers) && v.transfers.some(t=>t.pickup_from||t.drop_to)
+   ? v.transfers.filter(t=>t.pickup_from||t.drop_to)
+   : (v.vehicle_type||v.pickup_from) ? [{ vehicle_type:v.vehicle_type, pickup_from:v.pickup_from, drop_to:v.drop_to, date:travelDate, pickup_time:v.pickup_time, driver_name:v.driver_name }] : [];
+  if (transferList.length) sectionsHTML += makeSection("🚗", transferList.length>1?"Transfers":"Transfer",
+   transferList.map((t,i)=>(transferList.length>1?`<div style="font-size:11px;font-weight:700;color:#0891b2;padding:6px 12px 2px">Transfer ${i+1}</div>`:"")+makeTbl([["Vehicle",t.vehicle_type],["Pickup From",t.pickup_from],["Drop To",t.drop_to],["Date",t.date||travelDate],["Time",t.pickup_time],["Driver",t.driver_name],["Contact",t.driver_contact]])).join(""), "#ecfeff");
   if (v.activities) sectionsHTML += makeSection("🎯","Activities", `<div style="padding:10px 12px;font-size:13px;color:#374151">${v.activities}</div>`, "#fffbeb");
   let inclExcl = "";
   if (inclArr.length>0) inclExcl += `<div style="margin-bottom:8px"><div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#16a34a;margin-bottom:5px">✅ Inclusions</div>${inclArr.map(i=>`<div style="font-size:13px;color:#374151;padding:2px 0">✓ ${i}</div>`).join("")}</div>`;
@@ -740,11 +755,40 @@ function genTypedVoucherHTML(v, vtype, template, biz) {
   const guests = `${v.adults||v.pax||""}${(v.adults||v.pax)?" Adults":""}${v.kids?" + "+v.kids+" Kids":""}`;
   let mainSec="", rows=[];
   if (vtype==="Flight") {
-    mainSec=`<div style="background:#f3f0ff;border-left:4px solid ${typeColor};padding:14px 16px;border-radius:0 6px 6px 0;margin-bottom:16px"><div style="font-size:18px;color:${typeColor};font-weight:700">${v.airline||""} ${v.flight_no||""}</div><div style="font-size:13px;color:#555">${v.from||""} → ${v.to||""}</div></div>`;
-    rows=[["Passenger(s)",v.passengers||v.client_name],["Airline",v.airline],["Flight / PNR",`${v.flight_no||""}${v.pnr?` | PNR: ${v.pnr}`:""}`],["Route",v.from&&v.to?`${v.from} → ${v.to}`:""],["Date",chk],["Class",v.travel_class||v.class],["Baggage",v.baggage]].filter(([,val])=>val);
+    // Support both legacy single-flight and new flights array
+    const flts = Array.isArray(v.flights) && v.flights.some(f=>f.airline||f.flight_no)
+     ? v.flights.filter(f=>f.airline||f.flight_no)
+     : [{ airline:v.airline, flight_no:v.flight_no, pnr:v.pnr, from:v.from, to:v.to, date:chk, travel_class:v.travel_class||v.class, baggage:v.baggage, passengers:v.passengers||v.client_name }];
+    const firstFl = flts[0]||{};
+    mainSec=`<div style="background:#f3f0ff;border-left:4px solid ${typeColor};padding:14px 16px;border-radius:0 6px 6px 0;margin-bottom:16px"><div style="font-size:18px;color:${typeColor};font-weight:700">${firstFl.airline||""} ${firstFl.flight_no||""}${flts.length>1?" + "+(flts.length-1)+" more":""}</div><div style="font-size:13px;color:#555">${firstFl.from||""} → ${firstFl.to||""}</div></div>`;
+    rows = flts.flatMap((f,i) => [
+     ...(flts.length>1?[[`Flight ${i+1}`,""]]:[] ),
+     ["Passenger(s)",f.passengers||v.client_name],
+     ["Airline",f.airline],
+     ["Flight / PNR",`${f.flight_no||""}${f.pnr?` | PNR: ${f.pnr}`:""}`],
+     ["Route",f.from&&f.to?`${f.from} → ${f.to}`:""],
+     ["Date",f.date||chk],
+     ["Class",f.travel_class||f.class],
+     ["Baggage",f.baggage],
+    ].filter(([,val])=>val));
   } else if (vtype==="Transfer") {
-    mainSec=`<div style="background:#ecfeff;border-left:4px solid ${typeColor};padding:14px 16px;border-radius:0 6px 6px 0;margin-bottom:16px"><div style="font-size:18px;color:${typeColor};font-weight:700">🚗 ${v.vehicle_type||"Transfer"}</div><div style="font-size:13px;color:#555">${v.pickup_from||v.from||""} → ${v.drop_to||v.to||""}</div></div>`;
-    rows=[["Guest",v.client_name],["Pickup From",v.pickup_from||v.from],["Drop To",v.drop_to||v.to],["Date",chk],["Pickup Time",v.pickup_time],["Vehicle",v.vehicle_type],["Driver",v.driver_name],["Driver Contact",v.driver_contact],["Guests",guests]].filter(([,val])=>val);
+    const trs = Array.isArray(v.transfers) && v.transfers.some(t=>t.pickup_from||t.drop_to)
+     ? v.transfers.filter(t=>t.pickup_from||t.drop_to)
+     : [{ pickup_from:v.pickup_from||v.from, drop_to:v.drop_to||v.to, date:chk, pickup_time:v.pickup_time, vehicle_type:v.vehicle_type, driver_name:v.driver_name, driver_contact:v.driver_contact }];
+    const firstTr = trs[0]||{};
+    mainSec=`<div style="background:#ecfeff;border-left:4px solid ${typeColor};padding:14px 16px;border-radius:0 6px 6px 0;margin-bottom:16px"><div style="font-size:18px;color:${typeColor};font-weight:700">🚗 ${firstTr.vehicle_type||"Transfer"}${trs.length>1?" + "+(trs.length-1)+" more":""}</div><div style="font-size:13px;color:#555">${firstTr.pickup_from||""} → ${firstTr.drop_to||""}</div></div>`;
+    rows = trs.flatMap((t,i) => [
+     ...(trs.length>1?[[`Transfer ${i+1}`,""]]:[] ),
+     ["Guest",v.client_name],
+     ["Pickup From",t.pickup_from],
+     ["Drop To",t.drop_to],
+     ["Date",t.date||chk],
+     ["Pickup Time",t.pickup_time],
+     ["Vehicle",t.vehicle_type],
+     ["Driver",t.driver_name],
+     ["Driver Contact",t.driver_contact],
+     ["Guests",guests],
+    ].filter(([,val])=>val));
   } else {
     mainSec=`<div style="background:#fffbeb;border-left:4px solid ${typeColor};padding:14px 16px;border-radius:0 6px 6px 0;margin-bottom:16px"><div style="font-size:18px;color:${typeColor};font-weight:700">🎯 ${v.activity_name||"Activity"}</div><div style="font-size:13px;color:#555">${v.destination||""}</div></div>`;
     rows=[["Guest",v.client_name],["Activity",v.activity_name],["Destination",v.destination],["Date",chk],["Time",v.activity_time],["Meeting Point",v.meeting_point],["Operator",v.operator],["Contact",v.operator_contact],["Guests",guests]].filter(([,val])=>val);
@@ -760,12 +804,31 @@ function genVoucherHTML(v, template, biz) {
   template = template||"Classic"; biz = biz||{};
   const co = v.company||biz.name||"Safarnaama Holidays";
   const ec = biz.emergency_contact||"+91-9999999999";
-  const chk = v.check_in||v.travel_date||"";
-  const chkout = v.check_out||v.return_date||"";
+  // Normalize hotel_stays — support both legacy flat fields and new array
+  const stays = Array.isArray(v.hotel_stays) && v.hotel_stays.some(s=>s.hotel)
+   ? v.hotel_stays.filter(s=>s.hotel)
+   : [{ hotel:v.hotel||"", destination:v.destination||"", room_type:v.room_type||"", meal_plan:v.meal_plan||"", check_in:v.check_in||v.travel_date||"", check_out:v.check_out||v.return_date||"", booking_ref:v.booking_ref||"", special_requests:v.special_requests||"" }];
+  const firstStay = stays[0]||{};
+  const chk = firstStay.check_in||"";
+  const chkout = firstStay.check_out||"";
   const guests = `${v.pax||v.adults||""}${(v.pax||v.adults)?" Adults":""}${v.kids?" + "+v.kids+" Children":""}`;
-  if (template==="Luxury") return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Voucher ${v.voucher_no||""}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:Georgia,serif;background:#0a0a0a;color:#f0e6c8;min-height:100vh}.outer{max-width:680px;margin:30px auto;border:1px solid #8B6914;background:#1a1408;border-radius:4px;overflow:hidden}.gold-bar{height:4px;background:linear-gradient(90deg,#8B6914,#D4AF37,#8B6914)}.hdr{padding:32px 36px;text-align:center;border-bottom:1px solid #3a2e1a}.co-name{font-size:26px;letter-spacing:4px;color:#D4AF37;margin-bottom:4px}.tagline{font-size:11px;letter-spacing:2px;color:#8B6914;text-transform:uppercase}.badge{display:inline-block;border:1px solid #8B6914;padding:8px 28px;margin:16px auto;font-size:13px;letter-spacing:3px;text-transform:uppercase;color:#D4AF37}.body{padding:28px 36px}.voucher-no{text-align:center;font-size:12px;letter-spacing:2px;color:#8B6914;margin-bottom:24px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px}.field label{font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#8B6914;display:block;margin-bottom:4px}.field span{font-size:15px;color:#f0e6c8}hr{border:none;border-top:1px solid #3a2e1a;margin:20px 0}.hotel-name{text-align:center;font-size:20px;color:#D4AF37;margin-bottom:16px}.footer{text-align:center;padding:16px 36px;font-size:10px;letter-spacing:1px;color:#5a4a2a;border-top:1px solid #3a2e1a}</style></head><body><div class="outer"><div class="gold-bar"></div><div class="hdr"><div class="co-name">${co.toUpperCase()}</div><div class="tagline">Luxury Travel Experiences</div><div class="badge">Hotel Voucher</div></div><div class="body"><div class="voucher-no">Voucher No: ${v.voucher_no||""}</div><div class="hotel-name">${v.hotel||""}</div><div class="grid"><div class="field"><label>Guest Name</label><span>${v.client_name||""}</span></div><div class="field"><label>Destination</label><span>${v.destination||""}</span></div><div class="field"><label>Check-In</label><span>${chk}</span></div><div class="field"><label>Check-Out</label><span>${chkout}</span></div><div class="field"><label>Room Type</label><span>${v.room_type||""}</span></div><div class="field"><label>Meal Plan</label><span>${v.meal_plan||""}</span></div><div class="field"><label>Guests</label><span>${guests}</span></div><div class="field"><label>Booking Ref</label><span>${v.booking_ref||v.voucher_no||""}</span></div></div><hr>${v.special_requests?`<div class="field"><label>Special Requests</label><span>${v.special_requests}</span></div>`:""}</div><div class="footer">Issued by ${co} | ${ec}</div><div class="gold-bar"></div></div></body></html>`;
-  if (template==="Modern") return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Voucher ${v.voucher_no||""}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Segoe UI',Arial,sans-serif;background:#f0f4f8}.wrap{max-width:680px;margin:30px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.1)}.hdr{background:linear-gradient(135deg,#059669,#10b981);color:#fff;padding:28px 32px;display:flex;justify-content:space-between;align-items:center}.co-name{font-size:20px;font-weight:700}.type-badge{background:rgba(255,255,255,.2);border-radius:20px;padding:6px 16px;font-size:12px;font-weight:600}.body{padding:28px 32px}.hotel-card{background:#f0fdf4;border-left:4px solid #10b981;padding:14px 16px;border-radius:0 8px 8px 0;margin-bottom:20px}.hotel-card h3{font-size:18px;color:#065f46;margin-bottom:4px}.hotel-card p{font-size:13px;color:#374151}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:20px}.field{background:#f9fafb;border-radius:8px;padding:12px 14px}.field label{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:#9ca3af;display:block;margin-bottom:4px}.field span{font-size:14px;font-weight:600;color:#111827}.footer{background:#f9fafb;padding:14px 32px;text-align:center;font-size:12px;color:#9ca3af}</style></head><body><div class="wrap"><div class="hdr"><div><div class="co-name">${co}</div><div style="font-size:12px;opacity:.8;margin-top:4px">Voucher # ${v.voucher_no||""}</div></div><div class="type-badge">Hotel Voucher</div></div><div class="body"><div class="hotel-card"><h3>${v.hotel||""}</h3><p>${v.destination||""}</p></div><div class="grid"><div class="field"><label>Guest</label><span>${v.client_name||""}</span></div><div class="field"><label>Guests</label><span>${guests}</span></div><div class="field"><label>Check-In</label><span>${chk}</span></div><div class="field"><label>Check-Out</label><span>${chkout}</span></div><div class="field"><label>Room Type</label><span>${v.room_type||""}</span></div><div class="field"><label>Meal Plan</label><span>${v.meal_plan||""}</span></div></div>${v.special_requests?`<p style="font-size:13px;color:#555"><strong>Special Requests:</strong> ${v.special_requests}</p>`:""}</div><div class="footer">${co} | ${ec}</div></div></body></html>`;
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Voucher ${v.voucher_no||""}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:Arial,sans-serif;background:#fff;color:#222}.wrap{max-width:680px;margin:30px auto;border:2px solid #1A6B8A;border-radius:4px;overflow:hidden}.hdr{background:#1A6B8A;color:#fff;padding:20px 28px;display:flex;justify-content:space-between;align-items:center}.co-name{font-size:20px;font-weight:700}.vno{font-size:12px;opacity:.8;margin-top:4px}.type-label{font-size:14px;font-weight:700;text-align:right}.body{padding:24px 28px}.hotel-section{background:#e8f4f8;border-radius:6px;padding:14px 16px;margin-bottom:20px;border-left:4px solid #1A6B8A}.hotel-section h3{font-size:18px;color:#1A6B8A;margin-bottom:4px}.hotel-section p{font-size:13px;color:#555}.tbl{width:100%;border-collapse:collapse;margin-bottom:14px}.tbl td{padding:8px 10px;border-bottom:1px solid #e5e7eb;font-size:14px}.tbl td:first-child{font-weight:600;color:#555;width:42%}.footer{background:#f0f9ff;padding:12px 28px;font-size:11px;color:#666;border-top:1px solid #e0e7ef;text-align:center}</style></head><body><div class="wrap"><div class="hdr"><div><div class="co-name">${co}</div><div class="vno">${v.voucher_no||""}</div></div><div class="type-label">HOTEL VOUCHER</div></div><div class="body"><div class="hotel-section"><h3>${v.hotel||""}</h3><p>${v.destination||""}</p></div><table class="tbl"><tr><td>Guest Name</td><td>${v.client_name||""}</td></tr><tr><td>Check-In</td><td>${chk}</td></tr><tr><td>Check-Out</td><td>${chkout}</td></tr><tr><td>Room Type</td><td>${v.room_type||""}</td></tr><tr><td>Meal Plan</td><td>${v.meal_plan||""}</td></tr><tr><td>Guests</td><td>${guests}</td></tr>${v.booking_ref?`<tr><td>Booking Ref</td><td>${v.booking_ref}</td></tr>`:""}${v.special_requests?`<tr><td>Special Requests</td><td>${v.special_requests}</td></tr>`:""}</table></div><div class="footer">Issued by ${co} | Emergency: ${ec}</div></div></body></html>`;
+  // Build multi-stay hotel sections + table rows for Classic/Modern/Luxury
+  const stayBlocksClassic = stays.map((s,i) => `
+   ${stays.length>1?`<div style="font-size:12px;font-weight:700;color:#1A6B8A;margin-bottom:4px">Stay ${i+1}</div>`:""}
+   <div class="hotel-section"><h3>${s.hotel||""}</h3><p>${s.destination||""}</p></div>
+   <table class="tbl"><tr><td>Check-In</td><td>${s.check_in||""}</td></tr><tr><td>Check-Out</td><td>${s.check_out||""}</td></tr><tr><td>Room Type</td><td>${s.room_type||""}</td></tr><tr><td>Meal Plan</td><td>${s.meal_plan||""}</td></tr>${s.booking_ref?`<tr><td>Booking Ref</td><td>${s.booking_ref}</td></tr>`:""}${s.special_requests?`<tr><td>Special Requests</td><td>${s.special_requests}</td></tr>`:""}</table>`).join("");
+  const stayBlocksModern = stays.map((s,i) => `
+   ${stays.length>1?`<div style="font-size:12px;font-weight:700;color:#065f46;margin-bottom:4px">Stay ${i+1}</div>`:""}
+   <div class="hotel-card"><h3>${s.hotel||""}</h3><p>${s.destination||""}</p></div>
+   <div class="grid"><div class="field"><label>Check-In</label><span>${s.check_in||""}</span></div><div class="field"><label>Check-Out</label><span>${s.check_out||""}</span></div><div class="field"><label>Room Type</label><span>${s.room_type||""}</span></div><div class="field"><label>Meal Plan</label><span>${s.meal_plan||""}</span></div>${s.booking_ref?`<div class="field"><label>Booking Ref</label><span>${s.booking_ref}</span></div>`:""}</div>`).join("");
+  const stayBlocksLuxury = stays.map((s,i) => `
+   ${stays.length>1?`<div style="text-align:center;font-size:11px;letter-spacing:2px;color:#8B6914;margin:12px 0 4px">STAY ${i+1}</div>`:""}
+   <div class="hotel-name">${s.hotel||""}</div>
+   <div class="grid"><div class="field"><label>Check-In</label><span>${s.check_in||""}</span></div><div class="field"><label>Check-Out</label><span>${s.check_out||""}</span></div><div class="field"><label>Room Type</label><span>${s.room_type||""}</span></div><div class="field"><label>Meal Plan</label><span>${s.meal_plan||""}</span></div><div class="field"><label>Destination</label><span>${s.destination||""}</span></div><div class="field"><label>Booking Ref</label><span>${s.booking_ref||v.voucher_no||""}</span></div></div>
+   ${s.special_requests?`<div class="field" style="margin-top:4px"><label>Special Requests</label><span>${s.special_requests}</span></div>`:""}<hr>`).join("");
+  if (template==="Luxury") return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Voucher ${v.voucher_no||""}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:Georgia,serif;background:#0a0a0a;color:#f0e6c8;min-height:100vh}.outer{max-width:680px;margin:30px auto;border:1px solid #8B6914;background:#1a1408;border-radius:4px;overflow:hidden}.gold-bar{height:4px;background:linear-gradient(90deg,#8B6914,#D4AF37,#8B6914)}.hdr{padding:32px 36px;text-align:center;border-bottom:1px solid #3a2e1a}.co-name{font-size:26px;letter-spacing:4px;color:#D4AF37;margin-bottom:4px}.tagline{font-size:11px;letter-spacing:2px;color:#8B6914;text-transform:uppercase}.badge{display:inline-block;border:1px solid #8B6914;padding:8px 28px;margin:16px auto;font-size:13px;letter-spacing:3px;text-transform:uppercase;color:#D4AF37}.body{padding:28px 36px}.voucher-no{text-align:center;font-size:12px;letter-spacing:2px;color:#8B6914;margin-bottom:24px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:12px}.field label{font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#8B6914;display:block;margin-bottom:4px}.field span{font-size:15px;color:#f0e6c8}hr{border:none;border-top:1px solid #3a2e1a;margin:16px 0}.hotel-name{text-align:center;font-size:20px;color:#D4AF37;margin-bottom:12px}.footer{text-align:center;padding:16px 36px;font-size:10px;letter-spacing:1px;color:#5a4a2a;border-top:1px solid #3a2e1a}</style></head><body><div class="outer"><div class="gold-bar"></div><div class="hdr"><div class="co-name">${co.toUpperCase()}</div><div class="tagline">Luxury Travel Experiences</div><div class="badge">Hotel Voucher</div></div><div class="body"><div class="voucher-no">Voucher No: ${v.voucher_no||""}</div><div class="grid"><div class="field"><label>Guest Name</label><span>${v.client_name||""}</span></div><div class="field"><label>Guests</label><span>${guests}</span></div></div>${stayBlocksLuxury}</div><div class="footer">Issued by ${co} | ${ec}</div><div class="gold-bar"></div></div></body></html>`;
+  if (template==="Modern") return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Voucher ${v.voucher_no||""}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Segoe UI',Arial,sans-serif;background:#f0f4f8}.wrap{max-width:680px;margin:30px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.1)}.hdr{background:linear-gradient(135deg,#059669,#10b981);color:#fff;padding:28px 32px;display:flex;justify-content:space-between;align-items:center}.co-name{font-size:20px;font-weight:700}.type-badge{background:rgba(255,255,255,.2);border-radius:20px;padding:6px 16px;font-size:12px;font-weight:600}.body{padding:28px 32px}.hotel-card{background:#f0fdf4;border-left:4px solid #10b981;padding:14px 16px;border-radius:0 8px 8px 0;margin-bottom:12px}.hotel-card h3{font-size:18px;color:#065f46;margin-bottom:4px}.hotel-card p{font-size:13px;color:#374151}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:16px}.field{background:#f9fafb;border-radius:8px;padding:12px 14px}.field label{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:#9ca3af;display:block;margin-bottom:4px}.field span{font-size:14px;font-weight:600;color:#111827}.footer{background:#f9fafb;padding:14px 32px;text-align:center;font-size:12px;color:#9ca3af}</style></head><body><div class="wrap"><div class="hdr"><div><div class="co-name">${co}</div><div style="font-size:12px;opacity:.8;margin-top:4px">Voucher # ${v.voucher_no||""}</div></div><div class="type-badge">Hotel Voucher</div></div><div class="body"><div class="grid" style="margin-bottom:20px"><div class="field"><label>Guest</label><span>${v.client_name||""}</span></div><div class="field"><label>Guests</label><span>${guests}</span></div></div>${stayBlocksModern}</div><div class="footer">${co} | ${ec}</div></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Voucher ${v.voucher_no||""}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:Arial,sans-serif;background:#fff;color:#222}.wrap{max-width:680px;margin:30px auto;border:2px solid #1A6B8A;border-radius:4px;overflow:hidden}.hdr{background:#1A6B8A;color:#fff;padding:20px 28px;display:flex;justify-content:space-between;align-items:center}.co-name{font-size:20px;font-weight:700}.vno{font-size:12px;opacity:.8;margin-top:4px}.type-label{font-size:14px;font-weight:700;text-align:right}.body{padding:24px 28px}.hotel-section{background:#e8f4f8;border-radius:6px;padding:14px 16px;margin-bottom:12px;border-left:4px solid #1A6B8A}.hotel-section h3{font-size:18px;color:#1A6B8A;margin-bottom:4px}.hotel-section p{font-size:13px;color:#555}.tbl{width:100%;border-collapse:collapse;margin-bottom:16px}.tbl td{padding:8px 10px;border-bottom:1px solid #e5e7eb;font-size:14px}.tbl td:first-child{font-weight:600;color:#555;width:42%}.footer{background:#f0f9ff;padding:12px 28px;font-size:11px;color:#666;border-top:1px solid #e0e7ef;text-align:center}</style></head><body><div class="wrap"><div class="hdr"><div><div class="co-name">${co}</div><div class="vno">${v.voucher_no||""}</div></div><div class="type-label">HOTEL VOUCHER</div></div><div class="body"><table class="tbl" style="margin-bottom:16px"><tr><td>Guest Name</td><td>${v.client_name||""}</td></tr><tr><td>Guests</td><td>${guests}</td></tr></table>${stayBlocksClassic}</div><div class="footer">Issued by ${co} | Emergency: ${ec}</div></div></body></html>`;
 }
 
 function genQuoteHTML(quote, template, biz) {
@@ -1572,30 +1635,66 @@ Return JSON only — no markdown:
  toast$(`Payment of ₹${amt.toLocaleString("en-IN")} recorded!`);
  closeModal();
  };
- // ── AI VOUCHER ──────────────────────────────────────────────────────────────
- const doVoucher = async lead => {
- setModal({ type:"loading", title:"Generating Voucher…" });
- setBusy(true);
- try {
- const data = await askClaudeJSON(
- `Generate a travel confirmation voucher JSON for Safarnaama Holidays.
-Client: ${lead.name}, Destination: ${lead.destination}
-Travel Date: ${lead.travel_date}, Adults: ${lead.pax}, Kids: ${lead.kids||0}
-Return JSON only:
-{"voucher_no":"VCH-XXXXXX","client_name":"","destination":"","travel_date":"","return_date":"","adults":0,"kids":0,"hotel":"","room_type":"","inclusions":[""],"special_notes":"","emergency_contact":"+91-9999999999"}`
- );
- setModal({ type:"voucher", title:"Voucher — Review & Edit", lead, data });
- } catch(e) { toast$("AI error: "+e.message, true); closeModal(); }
- finally { setBusy(false); }
+ // ── VOUCHER HELPERS ─────────────────────────────────────────────────────────
+ const normalizeVoucherData = v => {
+  const r = { ...v };
+  if (!r.hotel_stays) r.hotel_stays = r.hotel
+   ? [{ hotel:r.hotel, destination:r.destination||"", room_type:r.room_type||"", meal_plan:r.meal_plan||"", check_in:r.travel_date||"", check_out:r.return_date||"", booking_ref:r.booking_ref||"", special_requests:r.special_requests||"" }]
+   : [{ hotel:"", destination:r.destination||"", room_type:"", meal_plan:"", check_in:r.travel_date||"", check_out:r.return_date||"", booking_ref:"", special_requests:"" }];
+  if (!r.flights) r.flights = (r.airline||r.flight_no)
+   ? [{ airline:r.airline||"", flight_no:r.flight_no||"", pnr:r.pnr||"", from:r.from||"", to:r.to||"", date:r.travel_date||"", travel_class:r.travel_class||"", baggage:r.baggage||"", passengers:r.passengers||"" }]
+   : [{ airline:"", flight_no:"", pnr:"", from:"", to:"", date:r.travel_date||"", travel_class:"", baggage:"", passengers:"" }];
+  if (!r.transfers) r.transfers = r.pickup_from
+   ? [{ pickup_from:r.pickup_from||"", drop_to:r.drop_to||"", date:r.travel_date||"", pickup_time:r.pickup_time||"", vehicle_type:r.vehicle_type||"", driver_name:r.driver_name||"", driver_contact:r.driver_contact||"" }]
+   : [{ pickup_from:"", drop_to:"", date:r.travel_date||"", pickup_time:"", vehicle_type:"", driver_name:"", driver_contact:"" }];
+  return r;
+ };
+ // ── AI VOUCHER — opens mode selector ────────────────────────────────────────
+ const doVoucher = lead => {
+  setModal({ type:"voucherAISelect", title:"Create Voucher — AI Mode", lead });
+ };
+ // Auto: build from confirmed itinerary
+ const doVoucherAuto = lead => {
+  const confirmed = itineraries
+   .filter(it => it.lead_id === lead.id && (it.status === "Confirmed with Client" || it.status === "Confirmed"))
+   .sort((a,b) => (b.version||1) - (a.version||1) || new Date(b.created_at) - new Date(a.created_at))[0];
+  if (!confirmed) {
+   toast$("No confirmed itinerary found for this lead. Please mark an itinerary as 'Confirmed with Client' first.", true);
+   return;
+  }
+  const vno = `VCH-${Date.now().toString().slice(-6)}`;
+  const flights = Array.isArray(confirmed.flights) && confirmed.flights.length
+   ? confirmed.flights.map(f => ({ airline:f.airline||"", flight_no:f.flight_no||"", pnr:f.pnr||"", from:f.from||"", to:f.to||"", date:f.date||confirmed.start_date||"", travel_class:f.class||f.travel_class||"", baggage:f.baggage||"", passengers:"" }))
+   : [{ airline:"", flight_no:"", pnr:"", from:"", to:"", date:confirmed.start_date||"", travel_class:"", baggage:"", passengers:"" }];
+  const hotel_stays = Array.isArray(confirmed.hotels) && confirmed.hotels.length
+   ? confirmed.hotels.map(h => ({ hotel:h.name||h.hotel||"", destination:h.destination||confirmed.destination||"", room_type:h.room_type||"", meal_plan:h.meals||h.meal_plan||"", check_in:h.check_in||confirmed.start_date||"", check_out:h.check_out||confirmed.end_date||"", booking_ref:h.booking_ref||"" }))
+   : [{ hotel:"", destination:confirmed.destination||"", room_type:"", meal_plan:"", check_in:confirmed.start_date||"", check_out:confirmed.end_date||"", booking_ref:"" }];
+  const transfers = [{ pickup_from:"", drop_to:"", date:confirmed.start_date||"", pickup_time:"", vehicle_type:"", driver_name:"", driver_contact:"" }];
+  setModal({ type:"voucher", title:`Voucher — ${lead.name} (from Itinerary)`, lead, data:{
+   voucher_no: vno, voucher_type:"Package", client_name: lead.name,
+   destination: confirmed.destination||lead.destination||"",
+   package_title: confirmed.title||`${confirmed.destination} Package`,
+   travel_date: confirmed.start_date||lead.travel_date||"",
+   return_date: confirmed.end_date||lead.end_date||"",
+   duration: confirmed.duration||(confirmed.start_date&&confirmed.end_date?"":"")||"",
+   adults: Number(lead.pax)||1, kids: Number(lead.kids)||0,
+   flights, hotel_stays, transfers,
+   inclusions: Array.isArray(confirmed.inclusions)?confirmed.inclusions:[],
+   exclusions: Array.isArray(confirmed.exclusions)?confirmed.exclusions:[],
+   activities: (confirmed.days||[]).slice(0,3).map(d=>d.title||"").filter(Boolean).join(", "),
+   special_notes: confirmed.special_instructions||"",
+   emergency_contact: bizSettings.emergency_contact||"+91-9999999999",
+  }});
  };
  const doManualVoucher = (lead, voucher_type="Hotel") => {
- const vno = `VCH-${Date.now().toString().slice(-6)}`;
- setModal({ type:"voucher", title:"New Voucher", lead, data:{
-  voucher_no: vno, voucher_type, client_name: lead.name, destination: lead.destination,
-  travel_date: lead.travel_date||"", return_date: lead.end_date||"",
-  adults: Number(lead.pax)||1, kids: Number(lead.kids)||0,
-  hotel:"", room_type:"", inclusions:[], special_notes:"", emergency_contact: bizSettings.emergency_contact||"+91-9999999999",
- }});
+  const vno = `VCH-${Date.now().toString().slice(-6)}`;
+  const base = {
+   voucher_no: vno, voucher_type, client_name: lead.name, destination: lead.destination||"",
+   travel_date: lead.travel_date||"", return_date: lead.end_date||"",
+   adults: Number(lead.pax)||1, kids: Number(lead.kids)||0,
+   inclusions:[], special_notes:"", emergency_contact: bizSettings.emergency_contact||"+91-9999999999",
+  };
+  setModal({ type:"voucher", title:"New Voucher", lead, data: normalizeVoucherData(base) });
  };
  const doManualItinerary = lead => {
  setInitItinerary({
@@ -1633,7 +1732,7 @@ Return JSON only:
  };
  const doEditVoucher = v => {
  const lead = { id:v.lead_id, name:v.client_name, destination:v.destination };
- setModal({ type:"voucher", title:`Edit Voucher — ${v.voucher_no}`, lead, data:{...v} });
+ setModal({ type:"voucher", title:`Edit Voucher — ${v.voucher_no}`, lead, data: normalizeVoucherData({...v}) });
  };
  const doPreview = (docType, data) => {
  const templates = { invoice:["Classic","Modern","Minimal"], voucher:["Classic","Modern","Luxury"], quote:["Professional","Modern","Brief"], itinerary:["Classic","Compact"] };
@@ -2046,7 +2145,7 @@ Return JSON only:
    itinerary: { ai: ()=>{ closeModal(); doItinerary(lead); }, manual: ()=>doManualItinerary(lead), quick: ()=>doQuickItinerary(lead), label:"Itinerary",   aiDesc:"Claude builds a day-by-day itinerary with hotel suggestions based on destination, dates, and notes.",   manualDesc:"Opens the Itinerary Builder pre-filled with lead details — destination, dates, pax. Add days, hotels, and flights yourself.", quickDesc:"Paste a vendor package, email, or trip details — AI parses and structures it into an itinerary. Fastest for existing packages." },
    quote:     { ai: ()=>{ closeModal(); doQuote(lead); },     manual: ()=>doManualQuote(lead),     label:"Vendor Email", aiDesc:"Claude drafts the vendor inquiry email — you can edit before sending.",                                    manualDesc:"Opens a pre-filled template with lead details. Write the email yourself, no AI used." },
    invoice:   { ai: ()=>{ closeModal(); doInvoice(lead); },   manual: ()=>doManualInvoice(lead),   label:"Invoice",      aiDesc:"Claude generates line items and amounts from the lead's package details.",                                  manualDesc:"Opens a blank invoice pre-filled with lead name, destination, and budget. Fill in the rest." },
-   voucher:   { ai: ()=>{ closeModal(); doVoucher(lead); },   manual: ()=>doManualVoucher(lead),   label:"Voucher",      aiDesc:"Claude generates the confirmation voucher with hotel, inclusions, and notes.",                             manualDesc:"Opens a pre-filled voucher form. Enter hotel, room type, and inclusions yourself." },
+   voucher:   { ai: ()=>{ closeModal(); doVoucher(lead); },   manual: ()=>doManualVoucher(lead),   label:"Voucher",      aiDesc:"Choose Auto (from confirmed itinerary) or Prompt-based (paste/upload details) — AI fills the full voucher including flights, hotels & transfers.", manualDesc:"Opens a form with separate sections for hotel stays, flights, and transfers. Add multiple items in each section." },
   };
   const act = ACTS[actionType];
   if (!act) return null;
@@ -2422,84 +2521,126 @@ Return JSON only:
     <F label="Adults"><Inp type="number" min={1} value={modal.data.adults||1} onChange={e=>updV("adults",Number(e.target.value))}/></F>
     <F label="Kids"><Inp type="number" min={0} value={modal.data.kids||0} onChange={e=>updV("kids",Number(e.target.value))}/></F>
    </div>
-   {/* Hotel fields */}
-   {vt==="Hotel" && <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:11, marginBottom:11 }}>
-    <F label="Hotel Name"><Inp value={modal.data.hotel||""} onChange={e=>updV("hotel",e.target.value)} placeholder="Hotel name"/></F>
-    <F label="Destination"><Inp value={modal.data.destination||""} onChange={e=>updV("destination",e.target.value)}/></F>
-    <F label="Check-In"><Inp type="date" value={modal.data.travel_date||""} onChange={e=>updV("travel_date",e.target.value)}/></F>
-    <F label="Check-Out"><Inp type="date" value={modal.data.return_date||""} onChange={e=>updV("return_date",e.target.value)}/></F>
-    <F label="Room Type"><SelectOrAdd value={modal.data.room_type||""} options={refData?.room_types||[]} onChange={v=>updV("room_type",v)} onAddNew={()=>{}} placeholder="Select room type…"/></F>
-    <F label="Meal Plan"><SelectOrAdd value={modal.data.meal_plan||""} options={refData?.meal_plans||[]} onChange={v=>updV("meal_plan",v)} onAddNew={()=>{}} placeholder="Select meal plan…"/></F>
-    <F label="Booking Ref"><Inp value={modal.data.booking_ref||""} onChange={e=>updV("booking_ref",e.target.value)}/></F>
-    <F label="Special Requests"><Inp value={modal.data.special_requests||""} onChange={e=>updV("special_requests",e.target.value)}/></F>
-   </div>}
-   {/* Flight fields */}
-   {vt==="Flight" && <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:11, marginBottom:11 }}>
-    <F label="Airline"><SelectOrAdd value={modal.data.airline||""} options={refData?.airlines||[]} onChange={v=>updV("airline",v)} onAddNew={()=>{}} placeholder="Select airline…"/></F>
-    <F label="Flight No"><Inp value={modal.data.flight_no||""} onChange={e=>updV("flight_no",e.target.value)} placeholder="6E-201"/></F>
-    <F label="PNR"><Inp value={modal.data.pnr||""} onChange={e=>updV("pnr",e.target.value)}/></F>
-    <F label="Date"><Inp type="date" value={modal.data.travel_date||""} onChange={e=>updV("travel_date",e.target.value)}/></F>
-    <F label="From (Origin)"><Inp value={modal.data.from||""} onChange={e=>updV("from",e.target.value)} placeholder="DEL"/></F>
-    <F label="To (Destination)"><Inp value={modal.data.to||""} onChange={e=>updV("to",e.target.value)} placeholder="BOM"/></F>
-    <F label="Class"><SelectOrAdd value={modal.data.travel_class||""} options={refData?.flight_classes||[]} onChange={v=>updV("travel_class",v)} onAddNew={()=>{}} placeholder="Select class…"/></F>
-    <F label="Baggage Allowance"><Inp value={modal.data.baggage||""} onChange={e=>updV("baggage",e.target.value)} placeholder="15kg + 7kg"/></F>
-    <F label="Passenger(s)" style={{ gridColumn:"1/-1" }}><Inp value={modal.data.passengers||""} onChange={e=>updV("passengers",e.target.value)} placeholder="Comma-separated names"/></F>
-   </div>}
-   {/* Transfer fields */}
-   {vt==="Transfer" && <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:11, marginBottom:11 }}>
-    <F label="Vehicle Type"><SelectOrAdd value={modal.data.vehicle_type||""} options={refData?.vehicle_types||[]} onChange={v=>updV("vehicle_type",v)} onAddNew={()=>{}} placeholder="Select vehicle…"/></F>
-    <F label="Date"><Inp type="date" value={modal.data.travel_date||""} onChange={e=>updV("travel_date",e.target.value)}/></F>
-    <F label="Pickup From"><Inp value={modal.data.pickup_from||""} onChange={e=>updV("pickup_from",e.target.value)} placeholder="Airport, Hotel…"/></F>
-    <F label="Drop To"><Inp value={modal.data.drop_to||""} onChange={e=>updV("drop_to",e.target.value)} placeholder="Hotel, Airport…"/></F>
-    <F label="Pickup Time"><Inp value={modal.data.pickup_time||""} onChange={e=>updV("pickup_time",e.target.value)} placeholder="10:30 AM"/></F>
-    <F label="Driver Name"><Inp value={modal.data.driver_name||""} onChange={e=>updV("driver_name",e.target.value)}/></F>
-    <F label="Driver Contact"><Inp value={modal.data.driver_contact||""} onChange={e=>updV("driver_contact",e.target.value)}/></F>
-   </div>}
-   {/* Activity fields */}
-   {vt==="Activity" && <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:11, marginBottom:11 }}>
-    <F label="Activity Name"><Inp value={modal.data.activity_name||""} onChange={e=>updV("activity_name",e.target.value)} placeholder="Desert Safari, Scuba…"/></F>
-    <F label="Destination"><Inp value={modal.data.destination||""} onChange={e=>updV("destination",e.target.value)}/></F>
-    <F label="Date"><Inp type="date" value={modal.data.travel_date||""} onChange={e=>updV("travel_date",e.target.value)}/></F>
-    <F label="Time"><Inp value={modal.data.activity_time||""} onChange={e=>updV("activity_time",e.target.value)} placeholder="9:00 AM"/></F>
-    <F label="Meeting Point"><Inp value={modal.data.meeting_point||""} onChange={e=>updV("meeting_point",e.target.value)}/></F>
-    <F label="Operator / Guide"><Inp value={modal.data.operator||""} onChange={e=>updV("operator",e.target.value)}/></F>
-    <F label="Operator Contact"><Inp value={modal.data.operator_contact||""} onChange={e=>updV("operator_contact",e.target.value)}/></F>
-   </div>}
-   {/* Package fields */}
-   {vt==="Package" && <div>
-    <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:11, marginBottom:11 }}>
-     <div style={{ gridColumn:"1/-1" }}><F label="Package Title"><Inp value={modal.data.package_title||""} onChange={e=>updV("package_title",e.target.value)} placeholder="Bali 5N/6D – Honeymoon Package"/></F></div>
-     <F label="Travel Date"><Inp type="date" value={modal.data.travel_date||""} onChange={e=>updV("travel_date",e.target.value)}/></F>
-     <F label="Return Date"><Inp type="date" value={modal.data.return_date||""} onChange={e=>updV("return_date",e.target.value)}/></F>
-     <F label="Duration"><Inp value={modal.data.duration||""} onChange={e=>updV("duration",e.target.value)} placeholder="5 Nights / 6 Days"/></F>
-    </div>
-    <div style={{ background:"#f0f9ff", borderRadius:8, padding:"10px 12px", marginBottom:10, border:"1px solid #bae6fd" }}>
-     <div style={{ fontSize:11, fontWeight:700, color:"#0369a1", marginBottom:8 }}>🏨 Accommodation (optional)</div>
-     <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:11 }}>
-      <div style={{ gridColumn:"1/-1" }}><F label="Hotel Name"><Inp value={modal.data.hotel||""} onChange={e=>updV("hotel",e.target.value)}/></F></div>
-      <F label="Room Type"><Inp value={modal.data.room_type||""} onChange={e=>updV("room_type",e.target.value)} placeholder="Deluxe, Suite…"/></F>
-      <F label="Meal Plan"><Inp value={modal.data.meal_plan||""} onChange={e=>updV("meal_plan",e.target.value)} placeholder="CP, MAP, AP…"/></F>
+   {/* ── Multi-item helpers ── */}
+   {(() => {
+    const stays = modal.data.hotel_stays || [{}];
+    const flights = modal.data.flights || [{}];
+    const transfers = modal.data.transfers || [{}];
+    const updStay = (i,k,val) => updV("hotel_stays", stays.map((s,j)=>j===i?{...s,[k]:val}:s));
+    const addStay = () => updV("hotel_stays", [...stays, {check_in:modal.data.travel_date||"", check_out:modal.data.return_date||""}]);
+    const remStay = i => stays.length > 1 && updV("hotel_stays", stays.filter((_,j)=>j!==i));
+    const updFl = (i,k,val) => updV("flights", flights.map((f,j)=>j===i?{...f,[k]:val}:f));
+    const addFl = () => updV("flights", [...flights, {date:modal.data.travel_date||""}]);
+    const remFl = i => flights.length > 1 && updV("flights", flights.filter((_,j)=>j!==i));
+    const updTr = (i,k,val) => updV("transfers", transfers.map((t,j)=>j===i?{...t,[k]:val}:t));
+    const addTr = () => updV("transfers", [...transfers, {date:modal.data.travel_date||""}]);
+    const remTr = i => transfers.length > 1 && updV("transfers", transfers.filter((_,j)=>j!==i));
+    const itemHdr = (label, canRemove, onRemove) => (
+     <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
+      <span style={{ fontSize:11, fontWeight:700, color:"#64748b" }}>{label}</span>
+      {canRemove && <button onClick={onRemove} style={{ background:"none", border:"none", color:"#ef4444", cursor:"pointer", fontSize:16, lineHeight:1, padding:2 }} title="Remove">×</button>}
      </div>
-    </div>
-    <div style={{ background:"#f5f3ff", borderRadius:8, padding:"10px 12px", marginBottom:10, border:"1px solid #ddd6fe" }}>
-     <div style={{ fontSize:11, fontWeight:700, color:"#7c3aed", marginBottom:8 }}>✈️ Flight (optional)</div>
-     <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:11 }}>
-      <F label="Airline"><Inp value={modal.data.airline||""} onChange={e=>updV("airline",e.target.value)}/></F>
-      <F label="Flight No"><Inp value={modal.data.flight_no||""} onChange={e=>updV("flight_no",e.target.value)} placeholder="6E-201"/></F>
-      <F label="PNR"><Inp value={modal.data.pnr||""} onChange={e=>updV("pnr",e.target.value)}/></F>
-     </div>
-    </div>
-    <div style={{ background:"#ecfeff", borderRadius:8, padding:"10px 12px", marginBottom:10, border:"1px solid #a5f3fc" }}>
-     <div style={{ fontSize:11, fontWeight:700, color:"#0891b2", marginBottom:8 }}>🚗 Transfer (optional)</div>
-     <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:11 }}>
-      <F label="Vehicle Type"><Inp value={modal.data.vehicle_type||""} onChange={e=>updV("vehicle_type",e.target.value)} placeholder="Sedan, SUV…"/></F>
-      <F label="Pickup From"><Inp value={modal.data.pickup_from||""} onChange={e=>updV("pickup_from",e.target.value)}/></F>
-      <F label="Drop To"><Inp value={modal.data.drop_to||""} onChange={e=>updV("drop_to",e.target.value)}/></F>
-     </div>
-    </div>
-    <F label="Activities (optional)"><Inp value={modal.data.activities||""} onChange={e=>updV("activities",e.target.value)} placeholder="Desert Safari, City Tour, Snorkeling…"/></F>
-    <div style={{ marginTop:8 }}><F label="Exclusions (comma-separated)"><Inp value={(modal.data.exclusions||[]).join(", ")} onChange={e=>updV("exclusions", e.target.value.split(",").map(s=>s.trim()).filter(Boolean))} placeholder="Airfare, Visa fees, Personal expenses…"/></F></div>
-   </div>}
+    );
+    return (
+     <>
+      {/* ─ Hotel Stays (Hotel + Package) ─ */}
+      {(vt==="Hotel"||vt==="Package") && (
+       <div style={{ marginBottom:14 }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
+         <span style={{ fontSize:12, fontWeight:700, color:"#0369a1" }}>🏨 Hotel Stays</span>
+         <button onClick={addStay} style={{ fontSize:12, fontWeight:700, color:"#0369a1", background:"#e0f2fe", border:"1px solid #bae6fd", borderRadius:6, padding:"3px 10px", cursor:"pointer" }}>+ Add Stay</button>
+        </div>
+        {stays.map((s,i) => (
+         <div key={i} style={{ background:"#f0f9ff", border:"1px solid #bae6fd", borderRadius:8, padding:"10px 12px", marginBottom:8 }}>
+          {itemHdr(`Stay ${i+1}`, stays.length>1, ()=>remStay(i))}
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:9 }}>
+           <F label="Hotel Name"><Inp value={s.hotel||""} onChange={e=>updStay(i,"hotel",e.target.value)} placeholder="Hotel name"/></F>
+           <F label="Destination"><Inp value={s.destination||""} onChange={e=>updStay(i,"destination",e.target.value)}/></F>
+           <F label="Check-In"><Inp type="date" value={s.check_in||""} onChange={e=>updStay(i,"check_in",e.target.value)}/></F>
+           <F label="Check-Out"><Inp type="date" value={s.check_out||""} onChange={e=>updStay(i,"check_out",e.target.value)}/></F>
+           <F label="Room Type"><SelectOrAdd value={s.room_type||""} options={refData?.room_types||[]} onChange={v=>updStay(i,"room_type",v)} onAddNew={()=>{}} placeholder="Select room type…"/></F>
+           <F label="Meal Plan"><SelectOrAdd value={s.meal_plan||""} options={refData?.meal_plans||[]} onChange={v=>updStay(i,"meal_plan",v)} onAddNew={()=>{}} placeholder="Select meal plan…"/></F>
+           <F label="Booking Ref"><Inp value={s.booking_ref||""} onChange={e=>updStay(i,"booking_ref",e.target.value)}/></F>
+           <F label="Special Requests"><Inp value={s.special_requests||""} onChange={e=>updStay(i,"special_requests",e.target.value)}/></F>
+          </div>
+         </div>
+        ))}
+       </div>
+      )}
+      {/* ─ Flights (Flight + Package) ─ */}
+      {(vt==="Flight"||vt==="Package") && (
+       <div style={{ marginBottom:14 }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
+         <span style={{ fontSize:12, fontWeight:700, color:"#7c3aed" }}>✈️ Flights</span>
+         <button onClick={addFl} style={{ fontSize:12, fontWeight:700, color:"#7c3aed", background:"#f5f3ff", border:"1px solid #ddd6fe", borderRadius:6, padding:"3px 10px", cursor:"pointer" }}>+ Add Flight</button>
+        </div>
+        {flights.map((f,i) => (
+         <div key={i} style={{ background:"#f5f3ff", border:"1px solid #ddd6fe", borderRadius:8, padding:"10px 12px", marginBottom:8 }}>
+          {itemHdr(`Flight ${i+1}`, flights.length>1, ()=>remFl(i))}
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:9 }}>
+           <F label="Airline"><SelectOrAdd value={f.airline||""} options={refData?.airlines||[]} onChange={v=>updFl(i,"airline",v)} onAddNew={()=>{}} placeholder="Select airline…"/></F>
+           <F label="Flight No"><Inp value={f.flight_no||""} onChange={e=>updFl(i,"flight_no",e.target.value)} placeholder="6E-201"/></F>
+           <F label="PNR"><Inp value={f.pnr||""} onChange={e=>updFl(i,"pnr",e.target.value)}/></F>
+           <F label="Date"><Inp type="date" value={f.date||""} onChange={e=>updFl(i,"date",e.target.value)}/></F>
+           <F label="From (Origin)"><Inp value={f.from||""} onChange={e=>updFl(i,"from",e.target.value)} placeholder="DEL"/></F>
+           <F label="To (Destination)"><Inp value={f.to||""} onChange={e=>updFl(i,"to",e.target.value)} placeholder="BOM"/></F>
+           <F label="Class"><SelectOrAdd value={f.travel_class||""} options={refData?.flight_classes||[]} onChange={v=>updFl(i,"travel_class",v)} onAddNew={()=>{}} placeholder="Select class…"/></F>
+           <F label="Baggage"><Inp value={f.baggage||""} onChange={e=>updFl(i,"baggage",e.target.value)} placeholder="15kg + 7kg"/></F>
+           <F label="Passengers" style={{ gridColumn:"1/-1" }}><Inp value={f.passengers||""} onChange={e=>updFl(i,"passengers",e.target.value)} placeholder="Comma-separated names"/></F>
+          </div>
+         </div>
+        ))}
+       </div>
+      )}
+      {/* ─ Transfers (Transfer + Package) ─ */}
+      {(vt==="Transfer"||vt==="Package") && (
+       <div style={{ marginBottom:14 }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
+         <span style={{ fontSize:12, fontWeight:700, color:"#0891b2" }}>🚗 Transfers / Cab</span>
+         <button onClick={addTr} style={{ fontSize:12, fontWeight:700, color:"#0891b2", background:"#ecfeff", border:"1px solid #a5f3fc", borderRadius:6, padding:"3px 10px", cursor:"pointer" }}>+ Add Transfer</button>
+        </div>
+        {transfers.map((t,i) => (
+         <div key={i} style={{ background:"#ecfeff", border:"1px solid #a5f3fc", borderRadius:8, padding:"10px 12px", marginBottom:8 }}>
+          {itemHdr(`Transfer ${i+1}`, transfers.length>1, ()=>remTr(i))}
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:9 }}>
+           <F label="Pickup From"><Inp value={t.pickup_from||""} onChange={e=>updTr(i,"pickup_from",e.target.value)} placeholder="Airport, Hotel…"/></F>
+           <F label="Drop To"><Inp value={t.drop_to||""} onChange={e=>updTr(i,"drop_to",e.target.value)} placeholder="Hotel, Airport…"/></F>
+           <F label="Date"><Inp type="date" value={t.date||""} onChange={e=>updTr(i,"date",e.target.value)}/></F>
+           <F label="Pickup Time"><Inp value={t.pickup_time||""} onChange={e=>updTr(i,"pickup_time",e.target.value)} placeholder="10:30 AM"/></F>
+           <F label="Vehicle Type"><SelectOrAdd value={t.vehicle_type||""} options={refData?.vehicle_types||[]} onChange={v=>updTr(i,"vehicle_type",v)} onAddNew={()=>{}} placeholder="Select vehicle…"/></F>
+           <F label="Driver Name"><Inp value={t.driver_name||""} onChange={e=>updTr(i,"driver_name",e.target.value)}/></F>
+           <F label="Driver Contact"><Inp value={t.driver_contact||""} onChange={e=>updTr(i,"driver_contact",e.target.value)}/></F>
+          </div>
+         </div>
+        ))}
+       </div>
+      )}
+      {/* ─ Activity (Activity type) ─ */}
+      {vt==="Activity" && (
+       <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:11, marginBottom:14 }}>
+        <F label="Activity Name"><Inp value={modal.data.activity_name||""} onChange={e=>updV("activity_name",e.target.value)} placeholder="Desert Safari, Scuba…"/></F>
+        <F label="Destination"><Inp value={modal.data.destination||""} onChange={e=>updV("destination",e.target.value)}/></F>
+        <F label="Date"><Inp type="date" value={modal.data.travel_date||""} onChange={e=>updV("travel_date",e.target.value)}/></F>
+        <F label="Time"><Inp value={modal.data.activity_time||""} onChange={e=>updV("activity_time",e.target.value)} placeholder="9:00 AM"/></F>
+        <F label="Meeting Point"><Inp value={modal.data.meeting_point||""} onChange={e=>updV("meeting_point",e.target.value)}/></F>
+        <F label="Operator / Guide"><Inp value={modal.data.operator||""} onChange={e=>updV("operator",e.target.value)}/></F>
+        <F label="Operator Contact"><Inp value={modal.data.operator_contact||""} onChange={e=>updV("operator_contact",e.target.value)}/></F>
+       </div>
+      )}
+      {/* ─ Package extra fields ─ */}
+      {vt==="Package" && <>
+       <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:11, marginBottom:11 }}>
+        <div style={{ gridColumn:"1/-1" }}><F label="Package Title"><Inp value={modal.data.package_title||""} onChange={e=>updV("package_title",e.target.value)} placeholder="Bali 5N/6D – Honeymoon Package"/></F></div>
+        <F label="Travel Date"><Inp type="date" value={modal.data.travel_date||""} onChange={e=>updV("travel_date",e.target.value)}/></F>
+        <F label="Return Date"><Inp type="date" value={modal.data.return_date||""} onChange={e=>updV("return_date",e.target.value)}/></F>
+        <F label="Duration"><Inp value={modal.data.duration||""} onChange={e=>updV("duration",e.target.value)} placeholder="5 Nights / 6 Days"/></F>
+       </div>
+       <F label="Activities (optional)" style={{ marginBottom:8 }}><Inp value={modal.data.activities||""} onChange={e=>updV("activities",e.target.value)} placeholder="Desert Safari, City Tour, Snorkeling…"/></F>
+       <F label="Exclusions (comma-separated)" style={{ marginBottom:8 }}><Inp value={(modal.data.exclusions||[]).join(", ")} onChange={e=>updV("exclusions", e.target.value.split(",").map(s=>s.trim()).filter(Boolean))} placeholder="Airfare, Visa fees, Personal expenses…"/></F>
+      </>}
+     </>
+    );
+   })()}
    {/* Common bottom fields */}
    <F label="Inclusions (comma-separated)">
     <Inp value={(modal.data.inclusions||[]).join(", ")} onChange={e=>updV("inclusions", e.target.value.split(",").map(s=>s.trim()).filter(Boolean))} placeholder="Breakfast, Airport Transfer, City Tour…"/>
@@ -2512,6 +2653,118 @@ Return JSON only:
     <Btn v="success" icon="check" onClick={saveVoucher}>{vouchers.some(x=>x.id===modal.data?.id) ? "Update Voucher" : "Save Voucher"}</Btn>
    </div>
   </div>
+  );
+ })()}
+ </Modal>
+ {/* ── Voucher AI Mode Selector ── */}
+ <Modal open={modal?.type==="voucherAISelect"} onClose={closeModal} title="Create Voucher — Choose AI Mode" width={520}>
+ {modal?.type==="voucherAISelect" && modal?.lead && (
+  <div>
+   <div style={{ fontSize:13, color:"#64748b", marginBottom:18 }}>Choose how to generate the voucher for <strong>{modal.lead.name}</strong>:</div>
+   <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:16 }}>
+    <div onClick={()=>doVoucherAuto(modal.lead)}
+     style={{ cursor:"pointer", border:"2px solid #DCFCE7", borderRadius:14, padding:20, textAlign:"center", background:"#F0FDF4", transition:"border-color .15s" }}
+     onMouseEnter={e=>{e.currentTarget.style.borderColor="#16A34A";}} onMouseLeave={e=>{e.currentTarget.style.borderColor="#DCFCE7";}}>
+     <div style={{ fontSize:28, marginBottom:8 }}>🤖</div>
+     <div style={{ fontWeight:700, fontSize:14, color:"#15803D", marginBottom:6 }}>Auto (from Itinerary)</div>
+     <div style={{ fontSize:12, color:"#6B7280", lineHeight:1.5 }}>Pulls flights, hotels & inclusions from the lead's latest <strong>Confirmed with Client</strong> itinerary</div>
+    </div>
+    <div onClick={()=>setModal(p=>({...p, type:"voucherPrompt", data:{ promptText:"", extracting:false, generating:false }}))}
+     style={{ cursor:"pointer", border:"2px solid #E0E7FF", borderRadius:14, padding:20, textAlign:"center", background:"#F5F3FF", transition:"border-color .15s" }}
+     onMouseEnter={e=>{e.currentTarget.style.borderColor="#6366F1";}} onMouseLeave={e=>{e.currentTarget.style.borderColor="#E0E7FF";}}>
+     <div style={{ fontSize:28, marginBottom:8 }}>📋</div>
+     <div style={{ fontWeight:700, fontSize:14, color:"#4338CA", marginBottom:6 }}>Prompt-based</div>
+     <div style={{ fontSize:12, color:"#6B7280", lineHeight:1.5 }}>Paste vendor details or upload a PDF / Word file — AI fills the voucher form</div>
+    </div>
+   </div>
+   <div style={{ display:"flex", justifyContent:"flex-end" }}>
+    <Btn v="secondary" onClick={closeModal}>Cancel</Btn>
+   </div>
+  </div>
+ )}
+ </Modal>
+ {/* ── Voucher Prompt-based Modal ── */}
+ <Modal open={modal?.type==="voucherPrompt"} onClose={closeModal} title="Voucher — Prompt-based AI" width={600}>
+ {modal?.type==="voucherPrompt" && modal?.lead && modal?.data && (() => {
+  const d = modal.data;
+  const updD = (k,v) => setModal(p=>({...p, data:{...p.data, [k]:v}}));
+  const generate = async () => {
+   if (!d.promptText.trim()) { toast$("Paste details or upload a file first", true); return; }
+   updD("generating", true);
+   try {
+    const lead = modal.lead;
+    const raw = await askClaudeJSON(
+     `Generate a travel voucher JSON for Safarnaama Holidays.
+Client: ${lead.name||"Guest"} | Destination: ${lead.destination||""} | Adults: ${lead.pax||2} | Kids: ${lead.kids||0}
+
+=== DETAILS (use ONLY this — do not invent anything not mentioned) ===
+${d.promptText}
+=== END OF DETAILS ===
+
+Return ONLY valid JSON (no markdown):
+{
+  "voucher_type": "Package",
+  "package_title": "",
+  "travel_date": "YYYY-MM-DD",
+  "return_date": "YYYY-MM-DD",
+  "duration": "",
+  "flights": [{"airline":"","flight_no":"","pnr":"","from":"","to":"","date":"YYYY-MM-DD","travel_class":"","baggage":"","passengers":""}],
+  "hotel_stays": [{"hotel":"","destination":"","room_type":"","meal_plan":"","check_in":"YYYY-MM-DD","check_out":"YYYY-MM-DD","booking_ref":""}],
+  "transfers": [{"pickup_from":"","drop_to":"","date":"YYYY-MM-DD","pickup_time":"","vehicle_type":"","driver_name":"","driver_contact":""}],
+  "inclusions": [],
+  "exclusions": [],
+  "activities": "",
+  "special_notes": ""
+}
+Leave a field as empty string if not found. Only include array items that have actual data in the input.`
+    );
+    const vno = `VCH-${Date.now().toString().slice(-6)}`;
+    const data = normalizeVoucherData({
+     ...raw,
+     voucher_no: vno,
+     client_name: lead.name,
+     adults: Number(lead.pax)||1,
+     kids: Number(lead.kids)||0,
+     emergency_contact: bizSettings.emergency_contact||"+91-9999999999",
+    });
+    setModal({ type:"voucher", title:"Voucher — Review & Edit", lead, data });
+   } catch(e) { toast$("AI error: "+e.message, true); updD("generating", false); }
+  };
+  return (
+   <div>
+    <div style={{ fontSize:13, color:"#64748b", marginBottom:14 }}>Paste booking/confirmation details or upload a file — AI will pre-fill the voucher form.</div>
+    <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:8 }}>
+     <span style={{ fontSize:12, fontWeight:700, color:"#374151" }}>Package Details</span>
+     <label style={{ display:"flex", alignItems:"center", gap:5, padding:"4px 10px", border:"1px solid #CBD5E1", borderRadius:7, fontSize:11, fontWeight:600, color:"#374151", cursor:"pointer", background:d.extracting?"#F1F5F9":"#fff" }}>
+      {d.extracting ? <><span style={{ width:10,height:10,border:"2px solid #CBD5E1",borderTopColor:"#64748B",borderRadius:"50%",display:"inline-block",animation:"spin .8s linear infinite" }}/> Extracting…</> : <>📎 Upload PDF / Word / TXT</>}
+      <input type="file" accept=".pdf,.doc,.docx,.txt,.rtf" style={{ display:"none" }} disabled={d.extracting}
+       onChange={async e => {
+        const file = e.target.files?.[0]; if (!file) return;
+        e.target.value = "";
+        updD("extracting", true);
+        try {
+         const form = new FormData();
+         form.append("doc", file);
+         const res = await fetch("/api/extract-text", { method:"POST", body: form });
+         const json = await res.json();
+         if (!res.ok) toast$("Could not read file: " + (json.error||"unknown"), true);
+         else { updD("promptText", (d.promptText ? d.promptText + "\n\n" : "") + json.text); toast$("Text extracted from " + file.name); return; }
+        } catch { toast$("File upload failed", true); }
+        updD("extracting", false);
+       }}/>
+     </label>
+    </div>
+    <TA value={d.promptText} onChange={e=>updD("promptText",e.target.value)}
+     placeholder={"Paste booking confirmations, vendor details, or flight/hotel info here…\n\nExample:\nFlight: IndiGo 6E-201 DEL→BOM 15 Jan | PNR: ABCDEF\nReturn: IndiGo 6E-301 BOM→DEL 20 Jan | PNR: GHIJKL\nHotel: Taj Exotica Maldives, Water Villa, MAP, 15–19 Jan\nTransfer: Speedboat MLE→Resort 15 Jan 2pm\nInclusions: Breakfast, Dinner, Snorkeling\nExclusions: Flights, Visa, Tips"}
+     rows={10} style={{ width:"100%", padding:"10px 12px", border:"1.5px solid #CBD5E1", borderRadius:8, fontSize:12, lineHeight:1.6, fontFamily:"inherit", boxSizing:"border-box", resize:"vertical", marginBottom:12 }}/>
+    <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+     <Btn v="secondary" onClick={closeModal}>Cancel</Btn>
+     <button onClick={generate} disabled={d.generating||d.extracting}
+      style={{ padding:"9px 22px", border:"none", borderRadius:8, background:(d.generating||d.extracting)?"#94A3B8":"#4338CA", color:"#fff", fontSize:13, fontWeight:700, cursor:(d.generating||d.extracting)?"not-allowed":"pointer", display:"flex", alignItems:"center", gap:8 }}>
+      {d.generating ? <><span style={{ width:14,height:14,border:"2px solid rgba(255,255,255,.4)",borderTopColor:"#fff",borderRadius:"50%",display:"inline-block",animation:"spin .8s linear infinite" }}/> Generating…</> : "🤖 Generate Voucher"}
+     </button>
+    </div>
+   </div>
   );
  })()}
  </Modal>
