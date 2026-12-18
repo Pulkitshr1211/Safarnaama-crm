@@ -981,6 +981,13 @@ function genItinHTML(it, template, biz, profile) {
   const option2Box = !it.option2_enabled ? "" : `<div class="section-title">Choose Your Package</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px"><div style="border:2px solid ${pc};border-radius:12px;overflow:hidden"><div style="background:${pc};color:#fff;padding:12px 14px;text-align:center"><div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;opacity:.85">Option 1</div><div style="font-size:15px;font-weight:900;margin-top:3px">${o1title}</div>${Number(it.selling_price||0)>0?`<div style="font-size:20px;font-weight:900;margin-top:6px">₹${Number(it.selling_price).toLocaleString('en-IN')}</div><div style="font-size:10px;opacity:.8;margin-top:2px">Per person: ₹${Math.round(Number(it.selling_price)/(it.pax||1)).toLocaleString('en-IN')}</div>`:''}</div><div style="padding:12px 14px">${itHotels.length>0?"<div style='font-size:10px;font-weight:700;color:#64748B;margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px'>Hotels</div>"+hotelRowsCompact(itHotels):""}${(it.inclusions||[]).length>0?"<div style='font-size:10px;font-weight:700;color:#16a34a;margin:8px 0 4px;text-transform:uppercase;letter-spacing:.5px'>Included</div>"+(it.inclusions||[]).map(i=>`<div style="font-size:11px;color:#166534;padding:2px 0">✔ ${i}</div>`).join(""):""}${(it.exclusions||[]).length>0?"<div style='font-size:10px;font-weight:700;color:#dc2626;margin:6px 0 4px;text-transform:uppercase;letter-spacing:.5px'>Not Included</div>"+(it.exclusions||[]).map(e=>`<div style="font-size:11px;color:#9a3412;padding:2px 0">✘ ${e}</div>`).join(""):""}</div></div><div style="border:2px solid #D97706;border-radius:12px;overflow:hidden"><div style="background:linear-gradient(135deg,#D97706,#92400E);color:#fff;padding:12px 14px;text-align:center"><div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;opacity:.85">Option 2</div><div style="font-size:15px;font-weight:900;margin-top:3px">${o2title}</div>${Number(it.option2_price||0)>0?`<div style="font-size:20px;font-weight:900;margin-top:6px">₹${Number(it.option2_price).toLocaleString('en-IN')}</div><div style="font-size:10px;opacity:.8;margin-top:2px">Per person: ₹${Math.round(Number(it.option2_price)/(it.pax||1)).toLocaleString('en-IN')}</div>`:''}</div><div style="padding:12px 14px">${itO2Hotels.length>0?"<div style='font-size:10px;font-weight:700;color:#64748B;margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px'>Hotels</div>"+hotelRowsCompact(itO2Hotels):""}${(it.option2_inclusions||[]).length>0?"<div style='font-size:10px;font-weight:700;color:#16a34a;margin:8px 0 4px;text-transform:uppercase;letter-spacing:.5px'>Included</div>"+(it.option2_inclusions||[]).map(i=>`<div style="font-size:11px;color:#166534;padding:2px 0">✔ ${i}</div>`).join(""):""}${(it.option2_exclusions||[]).length>0?"<div style='font-size:10px;font-weight:700;color:#dc2626;margin:6px 0 4px;text-transform:uppercase;letter-spacing:.5px'>Not Included</div>"+(it.option2_exclusions||[]).map(e=>`<div style="font-size:11px;color:#9a3412;padding:2px 0">✘ ${e}</div>`).join(""):""}</div></div></div>`;
 
   const socialFooter = [co.website?"🌐 "+co.website:"", co.instagram?"📷 "+co.instagram:"", co.facebook?"📘 "+co.facebook:"", co.whatsapp?"💬 "+co.whatsapp:""].filter(Boolean).join(" &nbsp;·&nbsp; ");
+  const extraOptColors = ["#7C3AED","#059669","#DC2626","#EA580C","#0891B2"];
+  const extraOptBox = !it.extra_options || it.extra_options.length===0 ? "" : it.extra_options.map((opt,i) => {
+    const oc = extraOptColors[i%extraOptColors.length];
+    const eHotels = normArr(opt.hotels).filter(h=>h.name);
+    const ep = Number(opt.price||0);
+    return `<div style="border:2px solid ${oc};border-radius:12px;overflow:hidden;margin-bottom:12px"><div style="background:${oc};color:#fff;padding:12px 14px;text-align:center"><div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;opacity:.85">Option ${i+3}</div><div style="font-size:15px;font-weight:900;margin-top:3px">${opt.name||"Option "+(i+3)}</div>${ep>0?`<div style="font-size:20px;font-weight:900;margin-top:6px">₹${ep.toLocaleString('en-IN')}</div><div style="font-size:10px;opacity:.8;margin-top:2px">Per person: ₹${Math.round(ep/(it.pax||1)).toLocaleString('en-IN')}</div>`:''}</div><div style="padding:12px 14px">${eHotels.length>0?`<div style="font-size:10px;font-weight:700;color:#64748B;margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">Hotels</div>${hotelRowsCompact(eHotels)}`:""}${(it.inclusions||[]).length>0?`<div style="font-size:10px;font-weight:700;color:#16a34a;margin:8px 0 4px;text-transform:uppercase;letter-spacing:.5px">Included</div>${(it.inclusions||[]).map(x=>`<div style="font-size:11px;color:#166534;padding:2px 0">✔ ${x}</div>`).join("")}`:""}</div></div>`;
+  }).join("");
 
   // Price display section
   const fmtP = n => "₹" + Number(n||0).toLocaleString("en-IN");
@@ -1017,7 +1024,7 @@ function genItinHTML(it, template, biz, profile) {
     }
   }
 
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${it.title||"Itinerary"}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Segoe UI',Arial,sans-serif;background:#f8fafc;color:#1e293b}.wrap{max-width:780px;margin:0 auto}.cover{position:relative;height:220px;overflow:hidden;background:${pc}}.cover-img{width:100%;height:100%;object-fit:cover;display:block}.cover-over{position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,.1),rgba(0,0,0,.6));display:flex;flex-direction:column;justify-content:flex-end;padding:20px 28px}.cover-title{font-size:22px;font-weight:800;color:#fff;line-height:1.2}.cover-sub{font-size:12px;color:rgba(255,255,255,.8);margin-top:3px}.cover-logo{margin-bottom:6px}.meta-bar{background:#fff;border-bottom:1px solid #e2e8f0;padding:11px 28px;display:flex;gap:22px;flex-wrap:wrap;font-size:12px;color:#475569}.meta-bar strong{color:#0f172a}.body{padding:22px 28px}.section-title{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:#94a3b8;margin:18px 0 9px;font-weight:700}.hotel-card{background:#fff;border:1px solid #e2e8f0;border-radius:9px;margin-bottom:10px;overflow:hidden}.hotel-img{width:100%;height:150px;object-fit:cover;display:block}.hotel-body{padding:12px 14px}.hotel-name{font-size:14px;font-weight:700;color:#0f172a;margin-bottom:4px}.hotel-meta{font-size:11px;color:#64748b;margin-bottom:6px}.hotel-badge{display:inline-flex;flex-direction:column;align-items:center;background:#f0f4f8;border-radius:6px;padding:5px 10px;min-width:70px}.badge-lbl{font-size:9px;text-transform:uppercase;letter-spacing:.5px;color:#94a3b8;margin-bottom:2px}.hotel-badge strong{font-size:12px;color:#0f172a}.day-card{background:#fff;border:1px solid #e2e8f0;border-radius:9px;margin-bottom:12px;overflow:hidden}.day-img{width:100%;height:140px;object-fit:cover;display:block}.day-header{background:#f0f4f8;padding:9px 14px;font-weight:700;font-size:13px;color:#0f172a;display:flex;justify-content:space-between;align-items:center}.day-body{padding:10px 14px}.act{padding:5px 8px;border-left:2px solid ${pc};margin-bottom:5px}.act-time{display:inline-block;background:#e8f4f8;border-radius:3px;padding:1px 5px;font-size:10px;color:${pc};margin-right:5px}.act-title{font-size:13px;font-weight:600}.act-desc{font-size:11px;color:#475569;margin-top:2px}table{width:100%;border-collapse:collapse;margin-bottom:10px;background:#fff;border-radius:8px;overflow:hidden}th{background:#f0f4f8;padding:8px 11px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#64748b}td{padding:8px 11px;border-bottom:1px solid #f0f4f8;font-size:12px}.incl-box{padding:0;background:#f0fdf4;border-radius:8px;overflow:hidden;border:1px solid #bbf7d0;margin-bottom:10px}.excl-box{padding:0;background:#fff7ed;border-radius:8px;overflow:hidden;border:1px solid #fecaca;margin-bottom:10px}.notes-box{background:#f8fafc;border-left:3px solid #e2e8f0;padding:12px 14px;border-radius:0 8px 8px 0;font-size:12px;color:#475569;margin-bottom:10px}.si-box{background:#EFF6FF;border-left:3px solid #1A6B8A;padding:12px 14px;border-radius:0 8px 8px 0;font-size:12px;color:#1e40af;margin-bottom:10px;white-space:pre-wrap}.footer-inner{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}.footer{background:#f0f4f8;padding:14px 28px;font-size:11px;color:#64748b;border-top:1px solid #e2e8f0}@media print{*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}.cover{height:220px!important;min-height:220px!important;page-break-inside:avoid;overflow:visible!important}.cover-img{position:absolute!important;top:0!important;left:0!important;width:100%!important;height:220px!important;object-fit:cover!important;display:block!important}.cover-over{position:absolute!important;inset:0!important}.hotel-card,.day-card{page-break-inside:avoid}}</style></head><body><div class="wrap">${coverBlock}<div class="meta-bar"><span>📍 <strong>${it.destination||""}</strong></span><span>📅 <strong>${it.start_date||""}${it.end_date?" – "+it.end_date:""}</strong></span><span>👤 <strong>${it.pax||""}${it.pax?" Adults":""}${it.kids?" + "+it.kids+" Kids":""}</strong></span>${it.status?`<span>🔖 <strong>${it.status}</strong></span>`:""}</div><div class="body">${priceSectionGen}${itFlights.length>0?`<div class="section-title">Flights</div><table><thead><tr><th>Flight</th><th>Route</th><th>Date</th><th>Class</th></tr></thead><tbody>${flightRows}</tbody></table>`:""}${it.option2_enabled?option2Box:(itHotels.length>0?hotelsBlock(itHotels,"Accommodation"):"")}${it.option2_enabled&&itO2Hotels.length>0?hotelsBlock(itO2Hotels,"Accommodation — "+o2title):""}${itDays.length>0?`<div class="section-title">Day by Day</div>${itDays.map((d,i)=>{const ml=d.meals||{};const dayImg=realUrl(d.image_url);const mBadges=[ml.breakfast?`<span style="display:inline-block;width:17px;height:17px;border-radius:50%;background:#dcfce7;color:#16a34a;text-align:center;line-height:17px;font-size:9px;font-weight:700;margin-left:3px">B</span>`:"",ml.lunch?`<span style="display:inline-block;width:17px;height:17px;border-radius:50%;background:#dbeafe;color:#2563eb;text-align:center;line-height:17px;font-size:9px;font-weight:700;margin-left:3px">L</span>`:"",ml.dinner?`<span style="display:inline-block;width:17px;height:17px;border-radius:50%;background:#fef3c7;color:#d97706;text-align:center;line-height:17px;font-size:9px;font-weight:700;margin-left:3px">D</span>`:""].join("");const trow=d.transfer?`<div style="font-size:11px;color:#0891b2;background:#f0f9ff;border-radius:4px;padding:4px 8px;margin-top:5px">🚗 ${d.transfer}</div>`:"";return`<div class="day-card">${dayImg?`<img src="${dayImg}" alt="day ${d.day||i+1}" class="day-img" onerror="this.style.display='none'"/>`:""}<div class="day-header"><span>Day ${d.day||i+1}${d.location?" — "+d.location:""}</span><span>${mBadges}</span></div><div class="day-body">${normArr(d.activities).map(a=>`<div class="act"><span class="act-time">${a.time||""}</span><span class="act-title">${a.title||""}</span>${a.desc?`<div class="act-desc">${a.desc}</div>`:""}</div>`).join("")||"<div style='font-size:11px;color:#94a3b8'>No activities</div>"}${trow}</div></div>`;}).join("")}`:""}${!it.option2_enabled&&(it.inclusions||[]).length>0?`<div class="section-title">Inclusions</div><div class="incl-box">${inclExclList(it.inclusions||[],"green","✓")}</div>`:""}${!it.option2_enabled&&(it.exclusions||[]).length>0?`<div class="section-title">Exclusions</div><div class="excl-box">${inclExclList(it.exclusions||[],"red","✗")}</div>`:""}${it.notes?`<div class="section-title">Notes</div><div class="notes-box">${it.notes}</div>`:""}${it.special_instructions?`<div class="section-title">Special Instructions</div><div class="si-box">${it.special_instructions}</div>`:""}${itinBankBlock}</div><div class="footer"><div class="footer-inner">${co.logo?`<img src="${co.logo}" alt="logo" style="height:32px;object-fit:contain;flex-shrink:0"/>`:""}<div><div style="font-weight:700;color:#0f172a;font-size:12px">${co.name}</div>${co.phone?`<div style="margin-top:2px">📞 ${co.phone}</div>`:""}${co.email?`<div>✉ ${co.email}</div>`:""}${co.address?`<div style="margin-top:2px;font-size:10px;color:#94a3b8">📍 ${co.address}</div>`:""}${co.emergency?`<div style="margin-top:2px;font-size:10px">Emergency: ${co.emergency}</div>`:""}${socialFooter?`<div style="margin-top:4px;font-size:10px">${socialFooter}</div>`:""}</div></div></div></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${it.title||"Itinerary"}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Segoe UI',Arial,sans-serif;background:#f8fafc;color:#1e293b}.wrap{max-width:780px;margin:0 auto}.cover{position:relative;height:220px;overflow:hidden;background:${pc}}.cover-img{width:100%;height:100%;object-fit:cover;display:block}.cover-over{position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,.1),rgba(0,0,0,.6));display:flex;flex-direction:column;justify-content:flex-end;padding:20px 28px}.cover-title{font-size:22px;font-weight:800;color:#fff;line-height:1.2}.cover-sub{font-size:12px;color:rgba(255,255,255,.8);margin-top:3px}.cover-logo{margin-bottom:6px}.meta-bar{background:#fff;border-bottom:1px solid #e2e8f0;padding:11px 28px;display:flex;gap:22px;flex-wrap:wrap;font-size:12px;color:#475569}.meta-bar strong{color:#0f172a}.body{padding:22px 28px}.section-title{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:#94a3b8;margin:18px 0 9px;font-weight:700}.hotel-card{background:#fff;border:1px solid #e2e8f0;border-radius:9px;margin-bottom:10px;overflow:hidden}.hotel-img{width:100%;height:150px;object-fit:cover;display:block}.hotel-body{padding:12px 14px}.hotel-name{font-size:14px;font-weight:700;color:#0f172a;margin-bottom:4px}.hotel-meta{font-size:11px;color:#64748b;margin-bottom:6px}.hotel-badge{display:inline-flex;flex-direction:column;align-items:center;background:#f0f4f8;border-radius:6px;padding:5px 10px;min-width:70px}.badge-lbl{font-size:9px;text-transform:uppercase;letter-spacing:.5px;color:#94a3b8;margin-bottom:2px}.hotel-badge strong{font-size:12px;color:#0f172a}.day-card{background:#fff;border:1px solid #e2e8f0;border-radius:9px;margin-bottom:12px;overflow:hidden}.day-img{width:100%;height:140px;object-fit:cover;display:block}.day-header{background:#f0f4f8;padding:9px 14px;font-weight:700;font-size:13px;color:#0f172a;display:flex;justify-content:space-between;align-items:center}.day-body{padding:10px 14px}.act{padding:5px 8px;border-left:2px solid ${pc};margin-bottom:5px}.act-time{display:inline-block;background:#e8f4f8;border-radius:3px;padding:1px 5px;font-size:10px;color:${pc};margin-right:5px}.act-title{font-size:13px;font-weight:600}.act-desc{font-size:11px;color:#475569;margin-top:2px}table{width:100%;border-collapse:collapse;margin-bottom:10px;background:#fff;border-radius:8px;overflow:hidden}th{background:#f0f4f8;padding:8px 11px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#64748b}td{padding:8px 11px;border-bottom:1px solid #f0f4f8;font-size:12px}.incl-box{padding:0;background:#f0fdf4;border-radius:8px;overflow:hidden;border:1px solid #bbf7d0;margin-bottom:10px}.excl-box{padding:0;background:#fff7ed;border-radius:8px;overflow:hidden;border:1px solid #fecaca;margin-bottom:10px}.notes-box{background:#f8fafc;border-left:3px solid #e2e8f0;padding:12px 14px;border-radius:0 8px 8px 0;font-size:12px;color:#475569;margin-bottom:10px}.si-box{background:#EFF6FF;border-left:3px solid #1A6B8A;padding:12px 14px;border-radius:0 8px 8px 0;font-size:12px;color:#1e40af;margin-bottom:10px;white-space:pre-wrap}.footer-inner{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}.footer{background:#f0f4f8;padding:14px 28px;font-size:11px;color:#64748b;border-top:1px solid #e2e8f0}@media print{*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}.cover{height:220px!important;min-height:220px!important;page-break-inside:avoid;overflow:visible!important}.cover-img{position:absolute!important;top:0!important;left:0!important;width:100%!important;height:220px!important;object-fit:cover!important;display:block!important}.cover-over{position:absolute!important;inset:0!important}.hotel-card,.day-card{page-break-inside:avoid}}</style></head><body><div class="wrap">${coverBlock}<div class="meta-bar"><span>📍 <strong>${it.destination||""}</strong></span><span>📅 <strong>${it.start_date||""}${it.end_date?" – "+it.end_date:""}</strong></span><span>👤 <strong>${it.pax||""}${it.pax?" Adults":""}${it.kids?" + "+it.kids+" Kids":""}</strong></span>${it.status?`<span>🔖 <strong>${it.status}</strong></span>`:""}</div><div class="body">${priceSectionGen}${itFlights.length>0?`<div class="section-title">Flights</div><table><thead><tr><th>Flight</th><th>Route</th><th>Date</th><th>Class</th></tr></thead><tbody>${flightRows}</tbody></table>`:""}${it.option2_enabled?option2Box:(itHotels.length>0?hotelsBlock(itHotels,"Accommodation"):"")}${it.option2_enabled&&itO2Hotels.length>0?hotelsBlock(itO2Hotels,"Accommodation — "+o2title):""}${extraOptBox}${itDays.length>0?`<div class="section-title">Day by Day</div>${itDays.map((d,i)=>{const ml=d.meals||{};const dayImg=realUrl(d.image_url);const mBadges=[ml.breakfast?`<span style="display:inline-block;width:17px;height:17px;border-radius:50%;background:#dcfce7;color:#16a34a;text-align:center;line-height:17px;font-size:9px;font-weight:700;margin-left:3px">B</span>`:"",ml.lunch?`<span style="display:inline-block;width:17px;height:17px;border-radius:50%;background:#dbeafe;color:#2563eb;text-align:center;line-height:17px;font-size:9px;font-weight:700;margin-left:3px">L</span>`:"",ml.dinner?`<span style="display:inline-block;width:17px;height:17px;border-radius:50%;background:#fef3c7;color:#d97706;text-align:center;line-height:17px;font-size:9px;font-weight:700;margin-left:3px">D</span>`:""].join("");const trow=d.transfer?`<div style="font-size:11px;color:#0891b2;background:#f0f9ff;border-radius:4px;padding:4px 8px;margin-top:5px">🚗 ${d.transfer}</div>`:"";return`<div class="day-card">${dayImg?`<img src="${dayImg}" alt="day ${d.day||i+1}" class="day-img" onerror="this.style.display='none'"/>`:""}<div class="day-header"><span>Day ${d.day||i+1}${d.location?" — "+d.location:""}</span><span>${mBadges}</span></div><div class="day-body">${normArr(d.activities).map(a=>`<div class="act"><span class="act-time">${a.time||""}</span><span class="act-title">${a.title||""}</span>${a.desc?`<div class="act-desc">${a.desc}</div>`:""}</div>`).join("")||"<div style='font-size:11px;color:#94a3b8'>No activities</div>"}${trow}</div></div>`;}).join("")}`:""}${!it.option2_enabled&&(it.inclusions||[]).length>0?`<div class="section-title">Inclusions</div><div class="incl-box">${inclExclList(it.inclusions||[],"green","✓")}</div>`:""}${!it.option2_enabled&&(it.exclusions||[]).length>0?`<div class="section-title">Exclusions</div><div class="excl-box">${inclExclList(it.exclusions||[],"red","✗")}</div>`:""}${it.notes?`<div class="section-title">Notes</div><div class="notes-box">${it.notes}</div>`:""}${it.special_instructions?`<div class="section-title">Special Instructions</div><div class="si-box">${it.special_instructions}</div>`:""}${itinBankBlock}</div><div class="footer"><div class="footer-inner">${co.logo?`<img src="${co.logo}" alt="logo" style="height:32px;object-fit:contain;flex-shrink:0"/>`:""}<div><div style="font-weight:700;color:#0f172a;font-size:12px">${co.name}</div>${co.phone?`<div style="margin-top:2px">📞 ${co.phone}</div>`:""}${co.email?`<div>✉ ${co.email}</div>`:""}${co.address?`<div style="margin-top:2px;font-size:10px;color:#94a3b8">📍 ${co.address}</div>`:""}${co.emergency?`<div style="margin-top:2px;font-size:10px">Emergency: ${co.emergency}</div>`:""}${socialFooter?`<div style="margin-top:4px;font-size:10px">${socialFooter}</div>`:""}</div></div></div></div></body></html>`;
 }
 
 function PreviewFrame({ html }) {
@@ -8223,55 +8230,106 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
  const [saveMode, setSaveMode] = useState("update");
  const [quickModal, setQuickModal] = useState(null);
  const [newItinModal, setNewItinModal] = useState(false);
- const EMPTY_SIMPLE = { id:"", title:"", destination:"", start_date:"", end_date:"", pax:2, kids:0, lead_id:"", lead_name:"", hotels:[{ name:"", nights:"", room_type:"", meals:"" }], days:[], inclusions:"", exclusions:"", selling_price:"", notes:"", status:"Draft", price_display:"total", show_flight_extra:false, flight_price_extra:"" };
+ const EMPTY_SIMPLE_OPT = () => ({ name:"Option 1", hotels:[{ name:"", nights:"", room_type:"", meals:"" }], price:"", price_display:"total", show_flight_extra:false, flight_price_extra:"" });
+ const EMPTY_SIMPLE = { id:"", title:"", destination:"", start_date:"", end_date:"", pax:2, kids:0, lead_id:"", lead_name:"", options:[EMPTY_SIMPLE_OPT()], days:[], inclusions:"", exclusions:"", notes:"", status:"Draft" };
  const [simpleData, setSimpleData] = useState(EMPTY_SIMPLE);
  const updS = (f, v) => setSimpleData(p => ({ ...p, [f]: v }));
- const simpleToFull = (s) => ({
-  ...EMPTY_ITIN,
-  id: s.id || `ITN${Date.now().toString().slice(-6)}`,
-  title: s.title || `${s.destination} Itinerary`,
-  destination: s.destination, start_date: s.start_date, end_date: s.end_date,
-  pax: s.pax, kids: s.kids, lead_id: s.lead_id, lead_name: s.lead_name,
-  status: s.status || "Draft",
-  created_at: s.created_at || new Date().toISOString(),
-  itin_mode: "simple",
-  hotels: (s.hotels||[]).filter(h=>h.name).map((h,i) => ({ id:`H${i}`, name:h.name, destination:s.destination, check_in:s.start_date, check_out:s.end_date, room_type:h.room_type||"", meals:h.meals||"CP", rating:4, cost_per_night:0, nights:Number(h.nights)||1, image_url:"" })),
-  days: (s.days||[]).map(d => ({ day:d.day, date:d.date||"", title:d.location||`Day ${d.day}`, location:d.location||"", image_url:"", hotel:s.hotels?.[0]?.name||"", activities: d.activities.split('\n').map(l=>l.trim()).filter(Boolean).map((l,i)=>({ id:`A${i}`, type:"sightseeing", title:l, desc:"", time:"", cost:0 })) })),
-  inclusions: (s.inclusions||"").split('\n').map(l=>l.trim()).filter(Boolean),
-  exclusions: (s.exclusions||"").split('\n').map(l=>l.trim()).filter(Boolean),
-  selling_price: Number(s.selling_price)||0,
-  show_total_only: true,
-  final_price: Number(s.selling_price)||0,
-  price_display: s.price_display || "total",
-  show_flight_extra: !!s.show_flight_extra,
-  flight_price_extra: Number(s.flight_price_extra)||0,
-  notes: s.notes||"",
- });
- const fullToSimple = (full) => ({
-  ...EMPTY_SIMPLE,
-  id: full.id || "",
-  title: full.title || "",
-  destination: full.destination || "",
-  start_date: full.start_date || "",
-  end_date: full.end_date || "",
-  pax: full.pax || 2,
-  kids: full.kids || 0,
-  lead_id: full.lead_id || "",
-  lead_name: full.lead_name || "",
-  created_at: full.created_at || "",
-  status: full.status || "Draft",
-  hotels: (full.hotels||[]).length > 0
-   ? (full.hotels||[]).map(h => ({ name:h.name||"", nights:String(h.nights||""), room_type:h.room_type||"", meals:h.meals||"" }))
-   : [{ name:"", nights:"", room_type:"", meals:"" }],
-  days: (full.days||[]).map(d => ({ day:d.day, date:d.date||"", location:d.location||d.title||"", activities:(d.activities||[]).map(a=>a.title||"").filter(Boolean).join('\n') })),
-  inclusions: (full.inclusions||[]).join('\n'),
-  exclusions: (full.exclusions||[]).join('\n'),
-  selling_price: String(full.selling_price||""),
-  price_display: full.price_display || "total",
-  show_flight_extra: !!full.show_flight_extra,
-  flight_price_extra: String(full.flight_price_extra||""),
-  notes: full.notes||"",
- });
+ const simpleToFull = (s) => {
+  // Support both old format (hotels/selling_price) and new format (options array)
+  const opts = s.options && s.options.length > 0
+   ? s.options
+   : [{ name:"Option 1", hotels:s.hotels||[], price:s.selling_price||"", price_display:s.price_display||"total", show_flight_extra:!!s.show_flight_extra, flight_price_extra:s.flight_price_extra||"" }];
+  const opt1 = opts[0] || EMPTY_SIMPLE_OPT();
+  const opt2 = opts[1] || null;
+  const extraOpts = opts.slice(2);
+  const mapHotels = (hotels, prefix) => (hotels||[]).filter(h=>h.name).map((h,i) => ({ id:`${prefix}${i}`, name:h.name, destination:s.destination, check_in:s.start_date, check_out:s.end_date, room_type:h.room_type||"", meals:h.meals||"CP", rating:4, cost_per_night:0, nights:Number(h.nights)||1, image_url:"" }));
+  const sharedInclusions = (s.inclusions||"").split('\n').map(l=>l.trim()).filter(Boolean);
+  const sharedExclusions = (s.exclusions||"").split('\n').map(l=>l.trim()).filter(Boolean);
+  return {
+   ...EMPTY_ITIN,
+   id: s.id || `ITN${Date.now().toString().slice(-6)}`,
+   title: s.title || `${s.destination} Itinerary`,
+   destination: s.destination, start_date: s.start_date, end_date: s.end_date,
+   pax: s.pax, kids: s.kids, lead_id: s.lead_id, lead_name: s.lead_name,
+   status: s.status || "Draft",
+   created_at: s.created_at || new Date().toISOString(),
+   itin_mode: "simple",
+   option1_title: opt1.name || "Option 1",
+   hotels: mapHotels(opt1.hotels, "H"),
+   option2_enabled: !!opt2,
+   option2_title: opt2?.name || "Option 2",
+   option2_hotels: opt2 ? mapHotels(opt2.hotels, "H2") : [],
+   option2_price: opt2 ? Number(opt2.price)||0 : 0,
+   option2_inclusions: sharedInclusions,
+   option2_exclusions: sharedExclusions,
+   extra_options: extraOpts.map((o,i) => ({
+    name: o.name || `Option ${i+3}`,
+    hotels: mapHotels(o.hotels, `HX${i}`),
+    price: Number(o.price)||0,
+    price_display: o.price_display || "total",
+   })),
+   days: (s.days||[]).map(d => ({ day:d.day, date:d.date||"", title:d.location||`Day ${d.day}`, location:d.location||"", image_url:"", hotel:opt1.hotels?.[0]?.name||"", activities: d.activities.split('\n').map(l=>l.trim()).filter(Boolean).map((l,ai)=>({ id:`A${ai}`, type:"sightseeing", title:l, desc:"", time:"", cost:0 })) })),
+   inclusions: sharedInclusions,
+   exclusions: sharedExclusions,
+   selling_price: Number(opt1.price)||0,
+   show_total_only: true,
+   final_price: Number(opt1.price)||0,
+   price_display: opt1.price_display || "total",
+   show_flight_extra: !!opt1.show_flight_extra,
+   flight_price_extra: Number(opt1.flight_price_extra)||0,
+   notes: s.notes||"",
+  };
+ };
+ const fullToSimple = (full) => {
+  const mapH = hotels => (hotels||[]).length > 0
+   ? (hotels||[]).map(h => ({ name:h.name||"", nights:String(h.nights||""), room_type:h.room_type||"", meals:h.meals||"" }))
+   : [{ name:"", nights:"", room_type:"", meals:"" }];
+  const opts = [{
+   name: full.option1_title || "Option 1",
+   hotels: mapH(full.hotels),
+   price: String(full.selling_price||""),
+   price_display: full.price_display || "total",
+   show_flight_extra: !!full.show_flight_extra,
+   flight_price_extra: String(full.flight_price_extra||""),
+  }];
+  if (full.option2_enabled) {
+   opts.push({
+    name: full.option2_title || "Option 2",
+    hotels: mapH(full.option2_hotels),
+    price: String(full.option2_price||""),
+    price_display: "total",
+    show_flight_extra: false,
+    flight_price_extra: "",
+   });
+  }
+  (full.extra_options||[]).forEach(o => opts.push({
+   name: o.name || "Option",
+   hotels: mapH(o.hotels),
+   price: String(o.price||""),
+   price_display: o.price_display || "total",
+   show_flight_extra: false,
+   flight_price_extra: "",
+  }));
+  return {
+   ...EMPTY_SIMPLE,
+   id: full.id || "",
+   title: full.title || "",
+   destination: full.destination || "",
+   start_date: full.start_date || "",
+   end_date: full.end_date || "",
+   pax: full.pax || 2,
+   kids: full.kids || 0,
+   lead_id: full.lead_id || "",
+   lead_name: full.lead_name || "",
+   created_at: full.created_at || "",
+   status: full.status || "Draft",
+   options: opts,
+   days: (full.days||[]).map(d => ({ day:d.day, date:d.date||"", location:d.location||d.title||"", activities:(d.activities||[]).map(a=>a.title||"").filter(Boolean).join('\n') })),
+   inclusions: (full.inclusions||[]).join('\n'),
+   exclusions: (full.exclusions||[]).join('\n'),
+   notes: full.notes||"",
+  };
+ };
  const saveSimpleItin = () => {
   if (!simpleData.destination.trim()) return toast$("Destination is required", true);
   if (!simpleData.days.length) return toast$("Add at least one day", true);
@@ -9236,9 +9294,12 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
   };
   const updDay = (idx, field, val) => setSimpleData(p => ({ ...p, days: p.days.map((d,i) => i===idx ? { ...d, [field]:val } : d) }));
   const removeDay = (idx) => setSimpleData(p => ({ ...p, days: p.days.filter((_,i) => i!==idx).map((d,i) => ({ ...d, day:i+1 })) }));
-  const addHotel = () => setSimpleData(p => ({ ...p, hotels: [...p.hotels, { name:"", nights:"", room_type:"", meals:"" }] }));
-  const updHotel = (idx, field, val) => setSimpleData(p => ({ ...p, hotels: p.hotels.map((h,i) => i===idx ? { ...h, [field]:val } : h) }));
-  const removeHotel = (idx) => setSimpleData(p => ({ ...p, hotels: p.hotels.filter((_,i) => i!==idx) }));
+  const addOption = () => setSimpleData(p => ({ ...p, options: [...p.options, { ...EMPTY_SIMPLE_OPT(), name:`Option ${p.options.length+1}` }] }));
+  const removeOption = (oi) => setSimpleData(p => ({ ...p, options: p.options.filter((_,i) => i!==oi) }));
+  const updOption = (oi, field, val) => setSimpleData(p => ({ ...p, options: p.options.map((o,i) => i===oi ? { ...o, [field]:val } : o) }));
+  const addOptionHotel = (oi) => setSimpleData(p => ({ ...p, options: p.options.map((o,i) => i===oi ? { ...o, hotels:[...o.hotels,{name:"",nights:"",room_type:"",meals:""}] } : o) }));
+  const updOptionHotel = (oi, hi, field, val) => setSimpleData(p => ({ ...p, options: p.options.map((o,i) => i===oi ? { ...o, hotels:o.hotels.map((h,j) => j===hi ? { ...h, [field]:val } : h) } : o) }));
+  const removeOptionHotel = (oi, hi) => setSimpleData(p => ({ ...p, options: p.options.map((o,i) => i===oi ? { ...o, hotels:o.hotels.filter((_,j) => j!==hi) } : o) }));
 
   return (
    <div style={{ display:"flex", flexDirection:"column", height:"calc(100vh - 96px)" }}>
@@ -9288,70 +9349,103 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
           {leads.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
          </select>
         </div>
-        <div>
-         <SLabel>Selling Price (₹)</SLabel>
-         <SInput type="number" placeholder="0" value={simpleData.selling_price||""} onChange={e=>updS("selling_price",e.target.value)}/>
-        </div>
-        <div>
-         <SLabel>Show Price As</SLabel>
-         <select value={simpleData.price_display||"total"} onChange={e=>updS("price_display",e.target.value)}
-          style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, background:"#fff", outline:"none", boxSizing:"border-box" }}>
-          <option value="total">Total Package Price</option>
-          <option value="per_person">Per Person Price</option>
-          <option value="both">Both Total &amp; Per Person</option>
-         </select>
-        </div>
-        <div style={{ gridColumn:"1/-1" }}>
-         <label style={{ display:"flex", alignItems:"center", gap:8, cursor:"pointer", fontSize:13, marginTop:4 }}>
-          <input type="checkbox" checked={!!simpleData.show_flight_extra} onChange={e=>updS("show_flight_extra",e.target.checked)} style={{ width:15, height:15 }}/>
-          <span>Show flight cost separately (not in package)</span>
-         </label>
-         {simpleData.show_flight_extra && (
-          <div style={{ marginTop:8 }}>
-           <SLabel>Flight Cost (₹) — shown separately</SLabel>
-           <SInput type="number" placeholder="e.g. 15000" value={simpleData.flight_price_extra||""} onChange={e=>updS("flight_price_extra",e.target.value)}/>
-          </div>
-         )}
-        </div>
        </div>
       </div>
 
-      {/* Hotels */}
+      {/* Package Options */}
       <div style={{ background:"#fff", borderRadius:14, padding:20, border:"1px solid #E5E7EB" }}>
        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14, borderBottom:"1px solid #F3F4F6", paddingBottom:8 }}>
-        <div style={{ fontSize:14, fontWeight:700, color:"#0F172A" }}>Hotels / Accommodation</div>
-        <Btn v="ghost" s={{ padding:"4px 10px", fontSize:12 }} onClick={addHotel}>+ Add Hotel</Btn>
-       </div>
-       {simpleData.hotels.map((h, idx) => (
-        <div key={idx} style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr 1fr auto", gap:10, marginBottom:10, alignItems:"end" }}>
-         <div>
-          {idx===0 && <SLabel>Hotel Name</SLabel>}
-          <SInput placeholder="e.g. Taj Kumarakom" value={h.name} onChange={e=>updHotel(idx,"name",e.target.value)}/>
-         </div>
-         <div>
-          {idx===0 && <SLabel>Nights</SLabel>}
-          <SInput type="number" placeholder="2" value={h.nights} onChange={e=>updHotel(idx,"nights",e.target.value)}/>
-         </div>
-         <div>
-          {idx===0 && <SLabel>Room Type</SLabel>}
-          <SInput placeholder="Deluxe" value={h.room_type} onChange={e=>updHotel(idx,"room_type",e.target.value)}/>
-         </div>
-         <div>
-          {idx===0 && <SLabel>Meal Plan</SLabel>}
-          <select value={h.meals} onChange={e=>updHotel(idx,"meals",e.target.value)}
-           style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, background:"#fff", outline:"none", boxSizing:"border-box" }}>
-           <option value="">—</option>
-           {["CP","MAP","AP","EP","AI"].map(m=><option key={m} value={m}>{m}</option>)}
-          </select>
-         </div>
-         <div style={{ paddingBottom: idx===0 ? 0 : undefined }}>
-          {idx===0 && <SLabel>&nbsp;</SLabel>}
-          {simpleData.hotels.length > 1 && (
-           <button onClick={() => removeHotel(idx)} style={{ background:"none", border:"1px solid #FCA5A5", borderRadius:7, color:"#EF4444", cursor:"pointer", padding:"7px 10px", fontSize:12 }}>✕</button>
-          )}
-         </div>
+        <div>
+         <div style={{ fontSize:14, fontWeight:700, color:"#0F172A" }}>Package Options</div>
+         <div style={{ fontSize:11, color:"#94A3B8", marginTop:2 }}>Each option has its own hotels &amp; price — the itinerary days are shared</div>
         </div>
-       ))}
+        <Btn v="primary" s={{ padding:"5px 12px", fontSize:12 }} onClick={addOption}>+ Add Option</Btn>
+       </div>
+       {(simpleData.options||[]).map((opt, oi) => {
+        const optColors = ["#1A6B8A","#D97706","#7C3AED","#059669","#DC2626"];
+        const optColor = optColors[oi % optColors.length];
+        return (
+         <div key={oi} style={{ border:`2px solid ${optColor}20`, borderRadius:12, marginBottom:14, overflow:"hidden" }}>
+          {/* Option header */}
+          <div style={{ background:`${optColor}10`, borderBottom:`1px solid ${optColor}20`, padding:"10px 14px", display:"flex", alignItems:"center", gap:10 }}>
+           <div style={{ background:optColor, color:"#fff", borderRadius:6, padding:"2px 10px", fontSize:11, fontWeight:700, whiteSpace:"nowrap" }}>Option {oi+1}</div>
+           <input value={opt.name||""} onChange={e=>updOption(oi,"name",e.target.value)}
+            placeholder={`e.g. Budget Package`}
+            style={{ flex:1, border:"1px solid #D1D5DB", borderRadius:7, padding:"6px 10px", fontSize:13, fontWeight:600, outline:"none", background:"#fff" }}/>
+           {simpleData.options.length > 1 && (
+            <button onClick={() => removeOption(oi)} style={{ background:"#FEE2E2", border:"none", borderRadius:6, color:"#B91C1C", fontSize:11, padding:"4px 10px", cursor:"pointer" }}>Remove</button>
+           )}
+          </div>
+          <div style={{ padding:14 }}>
+           {/* Hotels for this option */}
+           <div style={{ marginBottom:10 }}>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
+             <SLabel>Hotels / Accommodation</SLabel>
+             <button onClick={() => addOptionHotel(oi)} style={{ background:"#EEF3F9", border:"1px solid #D5E1EE", borderRadius:6, color:"#1A6B8A", fontSize:11, padding:"3px 9px", cursor:"pointer" }}>+ Hotel</button>
+            </div>
+            {(opt.hotels||[]).map((h, hi) => (
+             <div key={hi} style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr 1fr auto", gap:8, marginBottom:8, alignItems:"end" }}>
+              <div>
+               {hi===0 && <SLabel>Hotel Name</SLabel>}
+               <SInput placeholder="e.g. Taj Kumarakom" value={h.name} onChange={e=>updOptionHotel(oi,hi,"name",e.target.value)}/>
+              </div>
+              <div>
+               {hi===0 && <SLabel>Nights</SLabel>}
+               <SInput type="number" placeholder="2" value={h.nights} onChange={e=>updOptionHotel(oi,hi,"nights",e.target.value)}/>
+              </div>
+              <div>
+               {hi===0 && <SLabel>Room Type</SLabel>}
+               <SInput placeholder="Deluxe" value={h.room_type} onChange={e=>updOptionHotel(oi,hi,"room_type",e.target.value)}/>
+              </div>
+              <div>
+               {hi===0 && <SLabel>Meal Plan</SLabel>}
+               <select value={h.meals} onChange={e=>updOptionHotel(oi,hi,"meals",e.target.value)}
+                style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, background:"#fff", outline:"none", boxSizing:"border-box" }}>
+                <option value="">—</option>
+                {["CP","MAP","AP","EP","AI"].map(m=><option key={m} value={m}>{m}</option>)}
+               </select>
+              </div>
+              <div>
+               {hi===0 && <SLabel>&nbsp;</SLabel>}
+               {(opt.hotels||[]).length > 1 && (
+                <button onClick={() => removeOptionHotel(oi,hi)} style={{ background:"none", border:"1px solid #FCA5A5", borderRadius:7, color:"#EF4444", cursor:"pointer", padding:"7px 10px", fontSize:12 }}>✕</button>
+               )}
+              </div>
+             </div>
+            ))}
+           </div>
+           {/* Price for this option */}
+           <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, borderTop:"1px solid #F3F4F6", paddingTop:10 }}>
+            <div>
+             <SLabel>Package Price (₹)</SLabel>
+             <SInput type="number" placeholder="0" value={opt.price||""} onChange={e=>updOption(oi,"price",e.target.value)}/>
+            </div>
+            <div>
+             <SLabel>Show Price As</SLabel>
+             <select value={opt.price_display||"total"} onChange={e=>updOption(oi,"price_display",e.target.value)}
+              style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, background:"#fff", outline:"none", boxSizing:"border-box" }}>
+              <option value="total">Total Package Price</option>
+              <option value="per_person">Per Person Price</option>
+              <option value="both">Both Total &amp; Per Person</option>
+             </select>
+            </div>
+            <div style={{ gridColumn:"1/-1" }}>
+             <label style={{ display:"flex", alignItems:"center", gap:8, cursor:"pointer", fontSize:13 }}>
+              <input type="checkbox" checked={!!opt.show_flight_extra} onChange={e=>updOption(oi,"show_flight_extra",e.target.checked)} style={{ width:15, height:15 }}/>
+              <span>Show flight cost separately (not in package)</span>
+             </label>
+             {opt.show_flight_extra && (
+              <div style={{ marginTop:8 }}>
+               <SLabel>Flight Cost (₹) — shown separately</SLabel>
+               <SInput type="number" placeholder="e.g. 15000" value={opt.flight_price_extra||""} onChange={e=>updOption(oi,"flight_price_extra",e.target.value)}/>
+              </div>
+             )}
+            </div>
+           </div>
+          </div>
+         </div>
+        );
+       })}
       </div>
 
       {/* Days */}
@@ -9614,6 +9708,22 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
       ((itin.option2_exclusions||[]).length>0?'<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:#dc2626;margin-top:8px;margin-bottom:6px">Not Included</div>'+(itin.option2_exclusions||[]).map(e=>'<div style="font-size:11px;color:#374151;padding:2px 0">✘ '+e+'</div>').join(''):'') +
       '</div></div>' +
       '</div>';
+     const pdfExtraOptColors = ["#7C3AED","#059669","#DC2626","#EA580C","#0891B2"];
+     const extraOptsHtml = !itin.extra_options || itin.extra_options.length===0 ? '' :
+      '<h2>🏷️ Additional Options</h2>' +
+      itin.extra_options.map((opt,i) => {
+       const oc = pdfExtraOptColors[i%pdfExtraOptColors.length];
+       const ep = Number(opt.price||0);
+       return '<div style="border:2px solid '+oc+';border-radius:14px;overflow:hidden;margin-bottom:14px">' +
+        '<div style="background:'+oc+';color:#fff;padding:14px 16px;text-align:center">' +
+        '<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;opacity:.85">Option '+(i+3)+'</div>' +
+        '<div style="font-size:17px;font-weight:900;margin-top:3px">'+(opt.name||"Option "+(i+3))+'</div>' +
+        (ep>0?'<div style="font-size:22px;font-weight:900;margin-top:8px">₹'+ep.toLocaleString('en-IN')+'</div><div style="font-size:10px;opacity:.8;margin-top:2px">Per person: ₹'+Math.round(ep/(itin.pax||1)).toLocaleString('en-IN')+'</div>':'') +
+        '</div><div style="padding:14px 16px">' +
+        ((opt.hotels||[]).length>0?'<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:#64748B;margin-bottom:8px">Hotels</div>'+hotelRowsHtml(opt.hotels):'') +
+        ((itin.inclusions||[]).length>0?'<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:#16a34a;margin-top:10px;margin-bottom:6px">Included</div>'+(itin.inclusions||[]).map(x=>'<div style="font-size:11px;color:#374151;padding:2px 0">✔ '+x+'</div>').join(''):'') +
+        '</div></div>';
+      }).join('');
      const socialHtml = [
       co.instagram ? '📷 ' + co.instagram : '',
       co.facebook  ? '📘 ' + co.facebook  : '',
@@ -9738,6 +9848,7 @@ body{padding-bottom:80px}
   </div>
   ${priceCostBar}
   ${option2Html}
+  ${extraOptsHtml}
   ${!itin.option2_enabled && ((itin.inclusions||[]).length>0||(itin.exclusions||[]).length>0)
    ? '<h2>✅ Inclusions &amp; Exclusions</h2><div class="inc-exc-wrap">'
      + ((itin.inclusions||[]).length>0 ? '<div class="inc-box"><div class="ie-head" style="color:#16a34a">What&apos;s Included</div>' + (itin.inclusions||[]).map(i=>'<div class="inc-item">'+i+'</div>').join("") + '</div>' : '')
