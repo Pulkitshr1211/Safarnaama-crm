@@ -4312,6 +4312,8 @@ function PageLeads({ leads, setLeads, users, currentUser, onPickMethod, onQuickI
  const [search, setSearch] = useState("");
  const LEAD_SOURCES = ["Walk-in","Phone","Website","Facebook","Instagram","WhatsApp","Google Ads","Referral","Other"];
  const BUDGET_CURRENCIES = ["INR","USD","EUR","GBP","AED"];
+ const ALL_LEAD_COLS = [{id:"id",label:"ID"},{id:"client",label:"Client"},{id:"phone",label:"Phone"},{id:"destination",label:"Destination"},{id:"source",label:"Source"},{id:"pax",label:"Pax"},{id:"date",label:"Travel Date"},{id:"budget",label:"Budget"},{id:"followup",label:"Follow-up"},{id:"assigned",label:"Assigned"},{id:"status",label:"Status"},{id:"actions",label:"Actions"}];
+ const DEFAULT_LEAD_COLS = ["client","destination","source","pax","date","budget","followup","status","actions"];
  const [form, setForm] = useState({ name:"", email:"", phone:"", destination:"", pax:2, kids:0, kids_ages:"", budget:"", budget_currency:"INR", travel_date:"", end_date:"", notes:"", assigned_to:"", source:"", follow_up_date:"", follow_up_note:"" });
  const [editingId, setEditingId] = useState(null);
  const [waModal, setWaModal]     = useState(null);
@@ -4323,6 +4325,9 @@ function PageLeads({ leads, setLeads, users, currentUser, onPickMethod, onQuickI
  const [telephonyEnabled, setTelephonyEnabled] = useState(false);
  const fileRef = useRef();
  const callTimerRef = useRef(null);
+ const [leadCols, setLeadCols] = useState(()=>{ try { const s=JSON.parse(localStorage.getItem("sfn_lead_cols")); return Array.isArray(s)?s:DEFAULT_LEAD_COLS; } catch { return DEFAULT_LEAD_COLS; } });
+ const [showColPicker, setShowColPicker] = useState(false);
+ const toggleCol = id => { if(id==="actions") return; const next=leadCols.includes(id)?leadCols.filter(c=>c!==id):[...leadCols,id]; setLeadCols(next); localStorage.setItem("sfn_lead_cols",JSON.stringify(next)); };
  useEffect(() => {
   fetch("/api/settings/telephony")
    .then(r=>r.json()).then(d=>setTelephonyEnabled(!!(d?.exotel_account_sid && d?.default_agent_mobile))).catch(()=>{});
@@ -4450,59 +4455,90 @@ function PageLeads({ leads, setLeads, users, currentUser, onPickMethod, onQuickI
  </div>
  )}
  <div style={{ background:"#FFFFFF", border:"1px solid #E6ECF5", borderRadius:12, overflow:"hidden" }}>
+ {showColPicker && <div style={{ position:"fixed", inset:0, zIndex:150 }} onClick={()=>setShowColPicker(false)}/>}
+ <div style={{ padding:"9px 14px", borderBottom:"1px solid #E6ECF5", display:"flex", alignItems:"center", justifyContent:"space-between", background:"#FAFBFD" }}>
+  <div style={{ fontSize:12, color:"#64748B", fontWeight:600 }}>{filtered.length} lead{filtered.length!==1?"s":""}</div>
+  <div style={{ position:"relative" }}>
+   <button onClick={()=>setShowColPicker(s=>!s)} style={{ background:"#F1F5F9", border:"1px solid #D5E1EE", borderRadius:7, padding:"5px 10px", fontSize:12, color:"#475569", cursor:"pointer", fontWeight:600, fontFamily:"inherit", display:"flex", alignItems:"center", gap:4 }}>⚙ Columns</button>
+   {showColPicker && (
+    <div style={{ position:"absolute", right:0, top:"calc(100% + 4px)", background:"#fff", border:"1px solid #D5E1EE", borderRadius:10, boxShadow:"0 8px 24px rgba(0,0,0,.12)", zIndex:200, minWidth:170, padding:"8px 0" }}>
+     {ALL_LEAD_COLS.map(col=>(
+      <label key={col.id} style={{ display:"flex", alignItems:"center", gap:8, padding:"6px 14px", cursor:col.id==="actions"?"default":"pointer", fontSize:13, color:"#334155", userSelect:"none" }}>
+       <input type="checkbox" checked={leadCols.includes(col.id)} onChange={()=>toggleCol(col.id)} disabled={col.id==="actions"} style={{ accentColor:"#1A6B8A" }}/>
+       {col.label}
+      </label>
+     ))}
+    </div>
+   )}
+  </div>
+ </div>
+ <div style={{ overflowX:"auto" }}>
  <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
  <thead><tr style={{ background:"#F6F8FC" }}>
- {["ID","Client","Destination","Source","Pax","Date","Budget","Follow-up","Status","Actions"].map(h=><th key={h} style={{ padding:"9px 13px", textAlign:"left", fontSize:10, color:"#475569", fontWeight:700, textTransform:"uppercase", letterSpacing:.5, whiteSpace:"nowrap" }}>{h}</th>)}
+ {leadCols.includes("id") && <th style={{ padding:"9px 13px", textAlign:"left", fontSize:10, color:"#475569", fontWeight:700, textTransform:"uppercase", letterSpacing:.5, whiteSpace:"nowrap" }}>ID</th>}
+ {leadCols.includes("client") && <th style={{ padding:"9px 13px", textAlign:"left", fontSize:10, color:"#475569", fontWeight:700, textTransform:"uppercase", letterSpacing:.5, whiteSpace:"nowrap" }}>Client</th>}
+ {leadCols.includes("phone") && <th style={{ padding:"9px 13px", textAlign:"left", fontSize:10, color:"#475569", fontWeight:700, textTransform:"uppercase", letterSpacing:.5, whiteSpace:"nowrap" }}>Phone</th>}
+ {leadCols.includes("destination") && <th style={{ padding:"9px 13px", textAlign:"left", fontSize:10, color:"#475569", fontWeight:700, textTransform:"uppercase", letterSpacing:.5, whiteSpace:"nowrap" }}>Destination</th>}
+ {leadCols.includes("source") && <th style={{ padding:"9px 13px", textAlign:"left", fontSize:10, color:"#475569", fontWeight:700, textTransform:"uppercase", letterSpacing:.5, whiteSpace:"nowrap" }}>Source</th>}
+ {leadCols.includes("pax") && <th style={{ padding:"9px 13px", textAlign:"left", fontSize:10, color:"#475569", fontWeight:700, textTransform:"uppercase", letterSpacing:.5, whiteSpace:"nowrap" }}>Pax</th>}
+ {leadCols.includes("date") && <th style={{ padding:"9px 13px", textAlign:"left", fontSize:10, color:"#475569", fontWeight:700, textTransform:"uppercase", letterSpacing:.5, whiteSpace:"nowrap" }}>Travel Date</th>}
+ {leadCols.includes("budget") && <th style={{ padding:"9px 13px", textAlign:"left", fontSize:10, color:"#475569", fontWeight:700, textTransform:"uppercase", letterSpacing:.5, whiteSpace:"nowrap" }}>Budget</th>}
+ {leadCols.includes("followup") && <th style={{ padding:"9px 13px", textAlign:"left", fontSize:10, color:"#475569", fontWeight:700, textTransform:"uppercase", letterSpacing:.5, whiteSpace:"nowrap" }}>Follow-up</th>}
+ {leadCols.includes("assigned") && <th style={{ padding:"9px 13px", textAlign:"left", fontSize:10, color:"#475569", fontWeight:700, textTransform:"uppercase", letterSpacing:.5, whiteSpace:"nowrap" }}>Assigned</th>}
+ {leadCols.includes("status") && <th style={{ padding:"9px 13px", textAlign:"left", fontSize:10, color:"#475569", fontWeight:700, textTransform:"uppercase", letterSpacing:.5, whiteSpace:"nowrap" }}>Status</th>}
+ <th style={{ padding:"9px 13px", textAlign:"left", fontSize:10, color:"#475569", fontWeight:700, textTransform:"uppercase", letterSpacing:.5, whiteSpace:"nowrap" }}>Actions</th>
  </tr></thead>
  <tbody>
  {filtered.map(lead => (
  <tr key={lead.id} className="row" style={{ borderBottom:"1px solid #EEF3F9", transition:"background .15s" }}>
- <td style={{ padding:"10px 13px", color:"#2A6A8A", fontSize:11, fontWeight:700 }}>{lead.id}</td>
- <td style={{ padding:"10px 13px" }}>
- <div style={{ fontWeight:600, color:"#0F172A" }}>{lead.name}</div>
- <div style={{ fontSize:11, color:"#475569" }}>{lead.email}</div>
- </td>
- <td style={{ padding:"10px 13px", color:"#334155" }}>{lead.destination}</td>
- <td style={{ padding:"10px 13px" }}>
+ {leadCols.includes("id") && <td style={{ padding:"10px 13px", color:"#2A6A8A", fontSize:11, fontWeight:700, whiteSpace:"nowrap" }}>{lead.id}</td>}
+ {leadCols.includes("client") && <td style={{ padding:"10px 13px" }}>
+  <div style={{ fontWeight:600, color:"#0F172A" }}>{lead.name}</div>
+  <div style={{ fontSize:11, color:"#475569" }}>{lead.email}</div>
+ </td>}
+ {leadCols.includes("phone") && <td style={{ padding:"10px 13px", fontSize:12, color:"#334155", whiteSpace:"nowrap" }}>{lead.phone || <span style={{ color:"#CBD5E1" }}>—</span>}</td>}
+ {leadCols.includes("destination") && <td style={{ padding:"10px 13px", color:"#334155" }}>{lead.destination}</td>}
+ {leadCols.includes("source") && <td style={{ padding:"10px 13px" }}>
   {lead.source && <span style={{ background:"#E0F7FA", color:"#0284C7", borderRadius:5, padding:"2px 7px", fontSize:10, fontWeight:600 }}>{lead.source}</span>}
   {!lead.source && <span style={{ color:"#CBD5E1", fontSize:11 }}>—</span>}
   {lead.assigned_to && <div style={{ fontSize:10, color:"#94a3b8", marginTop:2 }}>{lead.assigned_to}</div>}
- </td>
- <td style={{ padding:"10px 13px", color:"#334155", fontSize:12 }}>
+ </td>}
+ {leadCols.includes("pax") && <td style={{ padding:"10px 13px", color:"#334155", fontSize:12 }}>
   <div>{lead.pax} Adults{lead.kids>0?` + ${lead.kids} Kids`:""}</div>
   {lead.kids>0 && lead.kids_ages && <div style={{ fontSize:10, color:"#64748B" }}>Ages: {lead.kids_ages}</div>}
- </td>
- <td style={{ padding:"10px 13px", color:"#334155", fontSize:12 }}>
+ </td>}
+ {leadCols.includes("date") && <td style={{ padding:"10px 13px", color:"#334155", fontSize:12, whiteSpace:"nowrap" }}>
   {lead.travel_date}{lead.end_date ? ` → ${lead.end_date}` : ""}
   {lead.end_date && (() => {
-    const leadDuration = calcDuration(lead.travel_date, lead.end_date);
-    return leadDuration.days > 0 ? <div style={{ fontSize:11, color:"#64748B", marginTop:4 }}>{leadDuration.days} day{leadDuration.days!==1?"s":""} · {leadDuration.nights} night{leadDuration.nights!==1?"s":""}</div> : null;
+    const ld = calcDuration(lead.travel_date, lead.end_date);
+    return ld.days > 0 ? <div style={{ fontSize:11, color:"#64748B", marginTop:3 }}>{ld.days}D · {ld.nights}N</div> : null;
   })()}
- </td>
- <td style={{ padding:"10px 13px", fontSize:12 }}>
+ </td>}
+ {leadCols.includes("budget") && <td style={{ padding:"10px 13px", fontSize:12 }}>
   {lead.budget ? <div style={{ color:"#334155", fontWeight:600 }}>{lead.budget_currency||"INR"} {Number(lead.budget).toLocaleString("en-IN") || lead.budget}</div> : <span style={{ color:"#CBD5E1" }}>—</span>}
- </td>
- <td style={{ padding:"10px 13px", fontSize:11 }}>
+ </td>}
+ {leadCols.includes("followup") && <td style={{ padding:"10px 13px", fontSize:11 }}>
   {lead.follow_up_date ? (() => {
    const isOverdue = lead.follow_up_date < today();
    const isToday = lead.follow_up_date === today();
-   const clr = isOverdue ? "#dc2626" : isToday ? "#d97706" : "#16a34a";
-   const bg  = isOverdue ? "#FEF2F2" : isToday ? "#FFFBEB" : "#F0FDF4";
+   const fuClr = isOverdue ? "#dc2626" : isToday ? "#d97706" : "#16a34a";
+   const fuBg  = isOverdue ? "#FEF2F2" : isToday ? "#FFFBEB" : "#F0FDF4";
    const tip = lead.follow_up_note ? `${lead.follow_up_date}\n${lead.follow_up_note}` : lead.follow_up_date;
    return (
-    <span title={tip} style={{ cursor:"help", display:"inline-flex", alignItems:"center", gap:4, background:bg, color:clr, fontWeight:700, borderRadius:5, padding:"2px 7px", border:`1px solid ${clr}33` }}>
-     <span style={{ width:7, height:7, borderRadius:"50%", background:clr, display:"inline-block", flexShrink:0 }}/>
+    <span title={tip} style={{ cursor:"help", display:"inline-flex", alignItems:"center", gap:4, background:fuBg, color:fuClr, fontWeight:700, borderRadius:5, padding:"2px 7px", border:`1px solid ${fuClr}33`, whiteSpace:"nowrap" }}>
+     <span style={{ width:7, height:7, borderRadius:"50%", background:fuClr, display:"inline-block", flexShrink:0 }}/>
      {isToday ? "Today" : isOverdue ? lead.follow_up_date+" ⚠" : lead.follow_up_date}
     </span>
    );
   })() : <span style={{ color:"#CBD5E1" }}>—</span>}
- </td>
- <td style={{ padding:"10px 13px" }}>
- <Sel value={lead.status} onChange={e=>updateStatus(lead.id,e.target.value)} style={{ padding:"3px 7px", fontSize:11, width:"auto" }}>
- {leadStatuses.map(s=><option key={s}>{s}</option>)}
- </Sel>
- </td>
- <td style={{ padding:"8px 13px" }}>
+ </td>}
+ {leadCols.includes("assigned") && <td style={{ padding:"10px 13px", fontSize:12, color:"#475569" }}>{lead.assigned_to || <span style={{ color:"#CBD5E1" }}>—</span>}</td>}
+ {leadCols.includes("status") && <td style={{ padding:"10px 13px" }}>
+  <Sel value={lead.status} onChange={e=>updateStatus(lead.id,e.target.value)} style={{ padding:"3px 7px", fontSize:11, width:"auto" }}>
+   {leadStatuses.map(s=><option key={s}>{s}</option>)}
+  </Sel>
+ </td>}
+ <td style={{ padding:"8px 10px" }}>
  {(() => {
   const safeInvs = Array.isArray(invoices) ? invoices : [];
   const safeVchs = Array.isArray(vouchers) ? vouchers : [];
@@ -4510,43 +4546,42 @@ function PageLeads({ leads, setLeads, users, currentUser, onPickMethod, onQuickI
   const leadItin = safeItins.filter(x=>x.lead_id===lead.id).sort((a,b)=>{
    const td = new Date(b.created_at||0) - new Date(a.created_at||0);
    if (td !== 0) return td;
-   return (b.id||"").localeCompare(a.id||""); // tiebreak by ID (newer IDs are lexically greater)
+   return (b.id||"").localeCompare(a.id||"");
   })[0];
   const leadInv  = safeInvs.filter(x=>x.lead_id===lead.id).sort((a,b)=>new Date(b.date||0)-new Date(a.date||0))[0];
   const leadVch  = safeVchs.find(x=>x.lead_id===lead.id);
-  const EyeIcon = () => <svg viewBox="0 0 24 24" width={13} height={13} fill="currentColor"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>;
+  const EyeIcon = () => <svg viewBox="0 0 24 24" width={12} height={12} fill="currentColor"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>;
+  const IBtn = ({t, oc, children, bkg="none", bclr="#475569", brd="1px solid #E2E8F0"}) => (
+   <button title={t} onClick={oc} style={{ display:"inline-flex", alignItems:"center", justifyContent:"center", gap:2, background:bkg, border:brd, borderRadius:5, padding:"3px 6px", cursor:"pointer", fontSize:11, color:bclr, fontWeight:600, fontFamily:"inherit", lineHeight:1, whiteSpace:"nowrap", flexShrink:0 }}>{children}</button>
+  );
   const previewBtn = (dtype, doc) => (
-   <button onClick={()=>onPreview(dtype,doc)} title={`Preview ${dtype}`} style={{ display:"flex", alignItems:"center", gap:3, background:"none", border:"1px solid #e2e8f0", borderRadius:5, padding:"2px 6px", cursor:"pointer", fontSize:10, color:"#1A6B8A", fontWeight:600 }}>
-    <EyeIcon/>{dtype==="itinerary"?"Itin":dtype==="invoice"?"Inv":"Vchr"}
-   </button>
+   <IBtn t={`Preview ${dtype}`} oc={()=>onPreview(dtype,doc)} bclr="#1A6B8A" brd="1px solid #D5E1EE">
+    <EyeIcon/>&nbsp;{dtype==="itinerary"?"Itin":dtype==="invoice"?"Inv":"Vchr"}
+   </IBtn>
   );
   const createBtn = (actionType, label) => (
-   <Btn v="secondary" s={{ padding:"2px 7px", fontSize:10 }} onClick={()=>onPickMethod(lead, actionType)}>{label}</Btn>
+   <IBtn t={`New ${actionType}`} oc={()=>onPickMethod(lead, actionType)} bclr="#334155">{label}</IBtn>
   );
   return (
-   <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
-    {/* Row 1: Stage pipeline */}
-    <div style={{ display:"flex", gap:4, flexWrap:"wrap", alignItems:"center" }}>
+   <div style={{ display:"flex", flexDirection:"column", gap:4 }}>
+    <div style={{ display:"flex", gap:3, flexWrap:"wrap", alignItems:"center" }}>
      {leadItin ? previewBtn("itinerary", leadItin) : createBtn("itinerary","+ Itin")}
-     {!leadItin && onQuickItin && <Btn v="ghost" s={{ padding:"2px 7px", fontSize:10, color:"#15803D", border:"1px solid #86EFAC", background:"#F0FDF4" }} onClick={()=>onQuickItin(lead)} title="Quick Generate Itinerary">⚡ Quick</Btn>}
-     {leadItin && !leadInv && createBtn("invoice","+ Invoice")}
+     {!leadItin && onQuickItin && <IBtn t="Quick Generate Itinerary" oc={()=>onQuickItin(lead)} bclr="#15803D" brd="1px solid #86EFAC" bkg="#F0FDF4">⚡</IBtn>}
+     {leadItin && !leadInv && createBtn("invoice","+ Inv")}
      {leadInv  ? previewBtn("invoice", leadInv) : null}
-     {leadInv && !leadVch && createBtn("voucher","+ Voucher")}
+     {leadInv && !leadVch && createBtn("voucher","+ Vchr")}
      {leadVch  ? previewBtn("voucher", leadVch) : null}
     </div>
-    {/* Row 2: Utility actions */}
-    <div style={{ display:"flex", gap:4, alignItems:"center" }}>
-     <button title="WhatsApp Follow-up" onClick={()=>setWaModal(lead)}
-      style={{ display:"flex", alignItems:"center", gap:3, background:"#25D366", border:"none", borderRadius:5, padding:"2px 7px", cursor:"pointer", fontSize:10, color:"#fff", fontWeight:700, fontFamily:"inherit" }}>
+    <div style={{ display:"flex", gap:3, alignItems:"center" }}>
+     <IBtn t="WhatsApp Follow-up" oc={()=>setWaModal(lead)} bkg="#25D366" bclr="#fff" brd="none">
       <svg viewBox="0 0 24 24" width={11} height={11} fill="#fff"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51a12.8 12.8 0 0 0-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.12.555 4.11 1.52 5.838L0 24l6.335-1.495A11.95 11.95 0 0 0 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.818a9.83 9.83 0 0 1-5.012-1.374l-.36-.214-3.727.879.925-3.63-.235-.374A9.804 9.804 0 0 1 2.18 12c0-5.418 4.402-9.818 9.82-9.818 5.418 0 9.818 4.4 9.818 9.818 0 5.418-4.4 9.818-9.818 9.818z"/></svg>
-      WA
-     </button>
-     {telephonyEnabled && lead.phone && <button title="Click to Call" onClick={()=>startCall(lead)} style={{ display:"flex", alignItems:"center", gap:3, background:"#1A6B8A", border:"none", borderRadius:5, padding:"2px 7px", cursor:"pointer", fontSize:10, color:"#fff", fontWeight:700, fontFamily:"inherit" }}>📞 Call</button>}
-     {telephonyEnabled && <button title="Call History" onClick={()=>openCallLogs(lead)} style={{ display:"flex", alignItems:"center", gap:3, background:"none", border:"1px solid #D5E1EE", borderRadius:5, padding:"2px 7px", cursor:"pointer", fontSize:10, color:"#1A6B8A", fontWeight:600, fontFamily:"inherit" }}>🕐 History</button>}
-     <Btn v="ghost" s={{ padding:"2px 6px", fontSize:10, color:"#64748b" }} onClick={()=>setDocsModal(lead)} title="Lead documents">📎 Docs</Btn>
-     <Btn v="ghost" s={{ padding:"2px 6px", fontSize:10, color:"#64748b" }} onClick={()=>onPickMethod(lead,"quote")} title="Send vendor email">Quote</Btn>
-     <Btn v="ghost" s={{ padding:"2px 6px", fontSize:10 }} onClick={()=>{ setShowAdd(true); setEditingId(lead.id); setForm({ name:lead.name||"", email:lead.email||"", phone:lead.phone||"", destination:lead.destination||"", pax:lead.pax||2, kids:lead.kids||0, kids_ages:lead.kids_ages||"", budget:lead.budget||"", budget_currency:lead.budget_currency||"INR", travel_date:lead.travel_date||"", end_date:lead.end_date||"", notes:lead.notes||"", assigned_to:lead.assigned_to||"", source:lead.source||"", follow_up_date:lead.follow_up_date||"", follow_up_note:lead.follow_up_note||"" }); window.scrollTo({ top:0, behavior:"smooth" }); }}>Edit</Btn>
-     <Btn v="ghost" s={{ padding:"2px 6px", fontSize:10, color:"#EF9A9A" }} onClick={()=>del(lead.id)}>✕</Btn>
+     </IBtn>
+     {telephonyEnabled && lead.phone && <IBtn t={`Call ${lead.name}`} oc={()=>startCall(lead)} bkg="#1A6B8A" bclr="#fff" brd="none">📞</IBtn>}
+     {telephonyEnabled && <IBtn t="Call History" oc={()=>openCallLogs(lead)} bclr="#1A6B8A">🕐</IBtn>}
+     <IBtn t="Lead Documents" oc={()=>setDocsModal(lead)} bclr="#475569">📎</IBtn>
+     <IBtn t="Send Vendor Quote Email" oc={()=>onPickMethod(lead,"quote")} bclr="#475569">Q</IBtn>
+     <IBtn t="Edit Lead" oc={()=>{ setShowAdd(true); setEditingId(lead.id); setForm({ name:lead.name||"", email:lead.email||"", phone:lead.phone||"", destination:lead.destination||"", pax:lead.pax||2, kids:lead.kids||0, kids_ages:lead.kids_ages||"", budget:lead.budget||"", budget_currency:lead.budget_currency||"INR", travel_date:lead.travel_date||"", end_date:lead.end_date||"", notes:lead.notes||"", assigned_to:lead.assigned_to||"", source:lead.source||"", follow_up_date:lead.follow_up_date||"", follow_up_note:lead.follow_up_note||"" }); window.scrollTo({ top:0, behavior:"smooth" }); }} bclr="#334155">✏</IBtn>
+     <IBtn t="Delete Lead" oc={()=>del(lead.id)} bclr="#ef4444">✕</IBtn>
     </div>
    </div>
   );
@@ -4554,9 +4589,10 @@ function PageLeads({ leads, setLeads, users, currentUser, onPickMethod, onQuickI
  </td>
  </tr>
  ))}
- {filtered.length===0 && <tr><td colSpan={9} style={{ padding:30, textAlign:"center", color:"#94A3B8" }}>No leads found</td></tr>}
+ {filtered.length===0 && <tr><td colSpan={leadCols.length+1} style={{ padding:30, textAlign:"center", color:"#94A3B8" }}>No leads found</td></tr>}
  </tbody>
  </table>
+ </div>
  </div>
  {waModal && <WhatsAppModal lead={waModal} bizSettings={bizSettings} companyProfile={companyProfile} onClose={()=>setWaModal(null)}/>}
  {docsModal && <LeadDocsModal lead={docsModal} onClose={()=>setDocsModal(null)} toast$={toast$}/>}
