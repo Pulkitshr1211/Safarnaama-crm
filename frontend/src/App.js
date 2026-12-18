@@ -3268,8 +3268,34 @@ function SendItinWhatsAppModal({ data, onClose, companyProfile, bizSettings }) {
  const co = companyProfile || {};
  const fmtDate = d => { try { return new Date(d).toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"}); } catch { return d||""; } };
 
+ const extractHtmlText = html => html
+  .replace(/<style[^>]*>[\s\S]*?<\/style>/gi,'')
+  .replace(/<script[^>]*>[\s\S]*?<\/script>/gi,'')
+  .replace(/<(h[1-6])[^>]*>/gi,'\n')
+  .replace(/<\/h[1-6]>/gi,'\n')
+  .replace(/<(p|div|tr|li|br)[^>]*>/gi,'\n')
+  .replace(/<\/(th|td)>/gi,'\t')
+  .replace(/<[^>]+>/g,'')
+  .replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"')
+  .replace(/\t\t+/g,'\t').replace(/\n{3,}/g,'\n\n').trim();
+
  const genMsg = () => {
   const dest = itin.destination || itin.title || "Your Trip";
+
+  // Quick-build itineraries have generated_html but no structured days — extract text from HTML
+  if (itin.generated_html && !(itin.days||[]).length) {
+   const textBody = extractHtmlText(itin.generated_html).slice(0, 4000);
+   let m = `✈️ *Your Travel Itinerary — ${dest}*\n`;
+   m += `━━━━━━━━━━━━━━━━━━━━━\n`;
+   if (lead?.name) m += `👋 Dear *${lead.name}*,\n\nPlease find your personalised itinerary below:\n\n`;
+   m += textBody;
+   m += `\n\n━━━━━━━━━━━━━━━━━━━━━\n`;
+   if (co.phone1||co.phone2) m += `📞 ${co.phone1||co.phone2}\n`;
+   if (co.email) m += `✉️ ${co.email}\n`;
+   m += `\n— *${co.name||"Safarnaama Holidays"}*`;
+   return m;
+  }
+
   const nights = (itin.days||[]).length || "";
   const days = nights ? `${nights}N/${Number(nights)+1}D` : "";
   const dateRange = itin.start_date ? `${fmtDate(itin.start_date)}${itin.end_date && itin.end_date!==itin.start_date?" – "+fmtDate(itin.end_date):""}` : "";
@@ -3365,7 +3391,8 @@ function SendItinWhatsAppModal({ data, onClose, companyProfile, bizSettings }) {
     {/* ── Sticky footer ── */}
     <div style={{ padding:"14px 24px 20px", borderTop:"1px solid #E6ECF5", flexShrink:0, background:"#fff" }}>
      <div style={{ fontSize:11, color:"#166534", background:"#F0FDF4", border:"1px solid #BBF7D0", borderRadius:7, padding:"8px 12px", marginBottom:14 }}>
-      WhatsApp will open in a new tab with this message pre-filled. The client receives it as a formatted message on their phone.
+      WhatsApp will open in a new tab with this message pre-filled. The client receives it as a formatted text message on their phone.
+      <br/><span style={{ color:"#92400E" }}>📄 <strong>To share the PDF:</strong> Click "Print / Save PDF" in the preview, then manually attach the file in WhatsApp — attachments aren't supported via WhatsApp links.</span>
      </div>
      <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
       <Btn v="ghost" onClick={onClose}>Cancel</Btn>
