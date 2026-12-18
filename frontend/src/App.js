@@ -8192,12 +8192,36 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
   destination: s.destination, start_date: s.start_date, end_date: s.end_date,
   pax: s.pax, kids: s.kids, lead_id: s.lead_id, lead_name: s.lead_name,
   status: s.status || "Draft",
+  created_at: s.created_at || new Date().toISOString(),
+  _simple_mode: true,
   hotels: (s.hotels||[]).filter(h=>h.name).map((h,i) => ({ id:`H${i}`, name:h.name, destination:s.destination, check_in:s.start_date, check_out:s.end_date, room_type:h.room_type||"", meals:h.meals||"CP", rating:4, cost_per_night:0, nights:Number(h.nights)||1, image_url:"" })),
   days: (s.days||[]).map(d => ({ day:d.day, date:d.date||"", title:d.location||`Day ${d.day}`, location:d.location||"", image_url:"", hotel:s.hotels?.[0]?.name||"", activities: d.activities.split('\n').map(l=>l.trim()).filter(Boolean).map((l,i)=>({ id:`A${i}`, type:"sightseeing", title:l, desc:"", time:"", cost:0 })) })),
   inclusions: (s.inclusions||"").split('\n').map(l=>l.trim()).filter(Boolean),
   exclusions: (s.exclusions||"").split('\n').map(l=>l.trim()).filter(Boolean),
   selling_price: Number(s.selling_price)||0,
   notes: s.notes||"",
+ });
+ const fullToSimple = (full) => ({
+  ...EMPTY_SIMPLE,
+  id: full.id || "",
+  title: full.title || "",
+  destination: full.destination || "",
+  start_date: full.start_date || "",
+  end_date: full.end_date || "",
+  pax: full.pax || 2,
+  kids: full.kids || 0,
+  lead_id: full.lead_id || "",
+  lead_name: full.lead_name || "",
+  created_at: full.created_at || "",
+  status: full.status || "Draft",
+  hotels: (full.hotels||[]).length > 0
+   ? (full.hotels||[]).map(h => ({ name:h.name||"", nights:String(h.nights||""), room_type:h.room_type||"", meals:h.meals||"" }))
+   : [{ name:"", nights:"", room_type:"", meals:"" }],
+  days: (full.days||[]).map(d => ({ day:d.day, date:d.date||"", location:d.location||d.title||"", activities:(d.activities||[]).map(a=>a.title||"").filter(Boolean).join('\n') })),
+  inclusions: (full.inclusions||[]).join('\n'),
+  exclusions: (full.exclusions||[]).join('\n'),
+  selling_price: String(full.selling_price||""),
+  notes: full.notes||"",
  });
  const saveSimpleItin = () => {
   if (!simpleData.destination.trim()) return toast$("Destination is required", true);
@@ -8815,15 +8839,25 @@ Rules:
              )}
              <div style={{ display:"flex", gap:8, flexWrap:"wrap", alignItems:"center" }}>
               {it.generated_html ? (
+               <>
                <Btn v="primary" s={{ flex:1 }} onClick={() => {
                 const blob = new Blob([it.generated_html], { type:"text/html;charset=utf-8" });
                 const url = URL.createObjectURL(blob);
                 window.open(url, "_blank");
                 setTimeout(() => URL.revokeObjectURL(url), 300000);
                }}>👁 View HTML</Btn>
+               <Btn v="secondary" s={{ flex:1 }} onClick={() => {
+                setQuickModal({ lead_id: it.lead_id||"", text: it._quick_prompt||"", parsing:false });
+               }}>✏ Re-generate</Btn>
+               </>
               ) : (<>
                {onPreview && <button title="Preview itinerary" onClick={()=>onPreview("itinerary",it)} style={{ background:"none", border:"1px solid #e2e8f0", cursor:"pointer", padding:"5px 8px", borderRadius:6, color:"#64748b", display:"flex", alignItems:"center", gap:4, fontSize:11 }}><svg viewBox="0 0 24 24" width={14} height={14} fill="currentColor"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>Preview</button>}
                <Btn v="primary" s={{ flex:1 }} icon="edit" onClick={() => {
+                if (it._simple_mode) {
+                 setSimpleData(fullToSimple(it));
+                 setView("simple");
+                 return;
+                }
                 const { displayVersion, numericVersion, createdAtMs, _ms, ...cleanIt } = it;
                 let imgs = null;
                 try { imgs = JSON.parse(localStorage.getItem(`sfn_itin_imgs_${cleanIt.id}`) || 'null'); } catch {}
@@ -9099,12 +9133,22 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
          <button onClick={() => setQuickModal(p=>({...p, html:null}))} style={{ padding:"9px 18px", border:"1px solid #CBD5E1", borderRadius:8, background:"#fff", color:"#64748B", fontSize:13, cursor:"pointer", fontWeight:600 }}>← Edit Details</button>
          <button onClick={() => {
           const lead = leads.find(l => l.id === quickModal.lead_id) || {};
-          const newItin = { id:`ITN${Date.now().toString().slice(-6)}`, lead_id:quickModal.lead_id||"", lead_name:lead.name||"", destination:lead.destination||"", title:`Quick — ${lead.destination||"Itinerary"} (${new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short"})})`, generated_html:quickModal.html, status:"Draft", created_at:new Date().toISOString(), flights:[], hotels:[], days:[], inclusions:[], exclusions:[], highlights:[], option2_hotels:[], option2_inclusions:[], option2_exclusions:[] };
+          const newItin = { id:`ITN${Date.now().toString().slice(-6)}`, lead_id:quickModal.lead_id||"", lead_name:lead.name||"", destination:lead.destination||"", title:`Quick — ${lead.destination||"Itinerary"} (${new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short"})})`, generated_html:quickModal.html, _quick_prompt:quickModal.text||"", status:"Draft", created_at:new Date().toISOString(), flights:[], hotels:[], days:[], inclusions:[], exclusions:[], highlights:[], option2_hotels:[], option2_inclusions:[], option2_exclusions:[] };
           setItineraries(p => [newItin, ...p]);
           toast$("Itinerary saved!");
           setQuickModal(null);
          }} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#15803D", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>💾 Save to Itineraries</button>
          <button onClick={emailQuick} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#1A6B8A", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>✉ Email to Lead</button>
+         <button onClick={() => {
+          const lead = leads.find(l => l.id === quickModal.lead_id) || {};
+          const dest = lead.destination || "Itinerary";
+          const wordBlob = new Blob(['\ufeff', quickModal.html], { type:'application/msword' });
+          const url = URL.createObjectURL(wordBlob);
+          const a = document.createElement('a');
+          a.href = url; a.download = `${dest.replace(/[^a-z0-9]/gi,'_')}_itinerary.doc`;
+          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+         }} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#5B21B6", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>📄 Save as Word</button>
          <button onClick={printQuick} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#0F172A", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>🖨 Print / Save PDF</button>
         </div>
        </>
@@ -9173,10 +9217,10 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
         </div>
         <div>
          <SLabel>Link to Lead <span style={{ color:"#9CA3AF", fontWeight:400 }}>(optional)</span></SLabel>
-         <select value={simpleData.lead_id} onChange={e => { const l=leads.find(x=>x.id===e.target.value); updS("lead_id",e.target.value); updS("lead_name",l?`${l.first_name} ${l.last_name}`:""); }}
+         <select value={simpleData.lead_id} onChange={e => { const l=leads.find(x=>x.id===e.target.value); updS("lead_id",e.target.value); updS("lead_name",l?l.name:""); }}
           style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, background:"#fff", outline:"none", boxSizing:"border-box" }}>
           <option value="">— None —</option>
-          {leads.map(l => <option key={l.id} value={l.id}>{l.first_name} {l.last_name}</option>)}
+          {leads.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
          </select>
         </div>
         <div>
@@ -11499,11 +11543,21 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
          <button onClick={emailQuick} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#1A6B8A", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>✉ Email to Lead</button>
          <button onClick={() => {
           const lead = leads.find(l => l.id === quickModal.lead_id) || {};
-          const newItin = { id:`ITN${Date.now().toString().slice(-6)}`, lead_id:quickModal.lead_id||"", lead_name:lead.name||"", destination:lead.destination||"", title:`Quick — ${lead.destination||"Itinerary"} (${new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short"})})`, generated_html:quickModal.html, status:"Draft", created_at:new Date().toISOString(), flights:[], hotels:[], days:[], inclusions:[], exclusions:[], highlights:[], option2_hotels:[], option2_inclusions:[], option2_exclusions:[] };
+          const newItin = { id:`ITN${Date.now().toString().slice(-6)}`, lead_id:quickModal.lead_id||"", lead_name:lead.name||"", destination:lead.destination||"", title:`Quick — ${lead.destination||"Itinerary"} (${new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short"})})`, generated_html:quickModal.html, _quick_prompt:quickModal.text||"", status:"Draft", created_at:new Date().toISOString(), flights:[], hotels:[], days:[], inclusions:[], exclusions:[], highlights:[], option2_hotels:[], option2_inclusions:[], option2_exclusions:[] };
           setItineraries(p => [newItin, ...p]);
           toast$("Itinerary saved!");
           setQuickModal(null);
          }} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#15803D", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>💾 Save to Itineraries</button>
+         <button onClick={() => {
+          const lead = leads.find(l => l.id === quickModal.lead_id) || {};
+          const dest = lead.destination || "Itinerary";
+          const wordBlob = new Blob(['\ufeff', quickModal.html], { type:'application/msword' });
+          const url = URL.createObjectURL(wordBlob);
+          const a = document.createElement('a');
+          a.href = url; a.download = `${dest.replace(/[^a-z0-9]/gi,'_')}_itinerary.doc`;
+          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+         }} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#5B21B6", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>📄 Save as Word</button>
          <button onClick={printQuick} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#0F172A", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>🖨 Print / Save PDF</button>
         </div>
        </>
