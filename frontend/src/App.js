@@ -2388,7 +2388,7 @@ Return JSON only — no markdown:
     <F label="Invoice No"><Inp value={modal.data.invoice_no||""} onChange={e=>updInv("invoice_no",e.target.value)}/></F>
     <F label="Client"><Inp value={modal.lead?.name||""} readOnly style={{ background:"#F6F8FC" }}/></F>
     <F label="Date"><Inp type="date" value={modal.data.date||""} onChange={e=>updInv("date",e.target.value)}/></F>
-    <F label="Due Date"><Inp type="date" value={modal.data.due_date||""} onChange={e=>updInv("due_date",e.target.value)}/></F>
+    <F label="Due Date"><Inp type="date" value={modal.data.due_date||""} min={modal.data.date||undefined} onChange={e=>updInv("due_date",e.target.value)}/></F>
     <F label={`${taxName} Rate (%)`}><Inp type="number" value={invTaxRate} min={0} max={100} step={0.5} onChange={e=>changeTaxRate(e.target.value)}/></F>
     <F label="Status">
      <Sel value={modal.data.status||"Draft"} onChange={e=>updInv("status",e.target.value)}>
@@ -2616,7 +2616,7 @@ Return JSON only — no markdown:
            <F label="Hotel Name"><Inp value={s.hotel||""} onChange={e=>updStay(i,"hotel",e.target.value)} placeholder="Hotel name"/></F>
            <F label="Destination"><Inp value={s.destination||""} onChange={e=>updStay(i,"destination",e.target.value)}/></F>
            <F label="Check-In"><Inp type="date" value={s.check_in||""} onChange={e=>updStay(i,"check_in",e.target.value)}/></F>
-           <F label="Check-Out"><Inp type="date" value={s.check_out||""} onChange={e=>updStay(i,"check_out",e.target.value)}/></F>
+           <F label="Check-Out"><Inp type="date" value={s.check_out||""} min={s.check_in||undefined} onChange={e=>updStay(i,"check_out",e.target.value)}/></F>
            <F label="Room Type"><SelectOrAdd value={s.room_type||""} options={refData?.room_types||[]} onChange={v=>updStay(i,"room_type",v)} onAddNew={()=>{}} placeholder="Select room type…"/></F>
            <F label="Meal Plan"><SelectOrAdd value={s.meal_plan||""} options={refData?.meal_plans||[]} onChange={v=>updStay(i,"meal_plan",v)} onAddNew={()=>{}} placeholder="Select meal plan…"/></F>
            <F label="Booking Ref"><Inp value={s.booking_ref||""} onChange={e=>updStay(i,"booking_ref",e.target.value)}/></F>
@@ -2691,7 +2691,7 @@ Return JSON only — no markdown:
        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:11, marginBottom:11 }}>
         <div style={{ gridColumn:"1/-1" }}><F label="Package Title"><Inp value={modal.data.package_title||""} onChange={e=>updV("package_title",e.target.value)} placeholder="Bali 5N/6D – Honeymoon Package"/></F></div>
         <F label="Travel Date"><Inp type="date" value={modal.data.travel_date||""} onChange={e=>updV("travel_date",e.target.value)}/></F>
-        <F label="Return Date"><Inp type="date" value={modal.data.return_date||""} onChange={e=>updV("return_date",e.target.value)}/></F>
+        <F label="Return Date"><Inp type="date" value={modal.data.return_date||""} min={modal.data.travel_date||undefined} onChange={e=>updV("return_date",e.target.value)}/></F>
         <F label="Duration"><Inp value={modal.data.duration||""} onChange={e=>updV("duration",e.target.value)} placeholder="5 Nights / 6 Days"/></F>
        </div>
        <F label="Activities (optional)" style={{ marginBottom:8 }}><Inp value={modal.data.activities||""} onChange={e=>updV("activities",e.target.value)} placeholder="Desert Safari, City Tour, Snorkeling…"/></F>
@@ -4334,7 +4334,7 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
   </div>
  </F>
  <F label="Travel Date"><Inp type="date" value={form.travel_date} onChange={fld("travel_date")}/></F>
- <F label="End Date"><Inp type="date" value={form.end_date} onChange={fld("end_date")}/></F>
+ <F label="End Date"><Inp type="date" value={form.end_date} min={form.travel_date||undefined} onChange={fld("end_date")}/></F>
  {duration.days > 0 && (
   <div style={{ gridColumn: "1 / -1", display:"flex", gap:12, alignItems:"center", padding:"0 8px" }}>
    <div style={{ fontSize:12, color:"#334155" }}><strong>{duration.days}</strong> day{duration.days!==1?"s":""}</div>
@@ -8230,7 +8230,7 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
  const [saveMode, setSaveMode] = useState("update");
  const [quickModal, setQuickModal] = useState(null);
  const [newItinModal, setNewItinModal] = useState(false);
- const EMPTY_SIMPLE_OPT = () => ({ name:"Option 1", hotels:[{ name:"", nights:"", room_type:"", meals:"" }], price:"", price_display:"total", show_flight_extra:false, flight_price_extra:"" });
+ const EMPTY_SIMPLE_OPT = () => ({ name:"Option 1", hotels:[{ name:"", city:"", nights:"", room_type:"", meals:"" }], price:"", price_display:"total", show_flight_extra:false, flight_price_extra:"" });
  const EMPTY_SIMPLE = { id:"", title:"", destination:"", start_date:"", end_date:"", pax:2, kids:0, lead_id:"", lead_name:"", options:[EMPTY_SIMPLE_OPT()], days:[], inclusions:"", exclusions:"", notes:"", status:"Draft" };
  const [simpleData, setSimpleData] = useState(EMPTY_SIMPLE);
  const updS = (f, v) => setSimpleData(p => ({ ...p, [f]: v }));
@@ -8242,7 +8242,7 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
   const opt1 = opts[0] || EMPTY_SIMPLE_OPT();
   const opt2 = opts[1] || null;
   const extraOpts = opts.slice(2);
-  const mapHotels = (hotels, prefix) => (hotels||[]).filter(h=>h.name).map((h,i) => ({ id:`${prefix}${i}`, name:h.name, destination:s.destination, check_in:s.start_date, check_out:s.end_date, room_type:h.room_type||"", meals:h.meals||"CP", rating:4, cost_per_night:0, nights:Number(h.nights)||1, image_url:"" }));
+  const mapHotels = (hotels, prefix) => (hotels||[]).filter(h=>h.name).map((h,i) => ({ id:`${prefix}${i}`, name:h.name, destination:h.city||s.destination, check_in:s.start_date, check_out:s.end_date, room_type:h.room_type||"", meals:h.meals||"CP", rating:4, cost_per_night:0, nights:Number(h.nights)||1, image_url:"" }));
   const sharedInclusions = (s.inclusions||"").split('\n').map(l=>l.trim()).filter(Boolean);
   const sharedExclusions = (s.exclusions||"").split('\n').map(l=>l.trim()).filter(Boolean);
   return {
@@ -8282,8 +8282,8 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
  };
  const fullToSimple = (full) => {
   const mapH = hotels => (hotels||[]).length > 0
-   ? (hotels||[]).map(h => ({ name:h.name||"", nights:String(h.nights||""), room_type:h.room_type||"", meals:h.meals||"" }))
-   : [{ name:"", nights:"", room_type:"", meals:"" }];
+   ? (hotels||[]).map(h => ({ name:h.name||"", city:h.destination||"", nights:String(h.nights||""), room_type:h.room_type||"", meals:h.meals||"" }))
+   : [{ name:"", city:"", nights:"", room_type:"", meals:"" }];
   const opts = [{
    name: full.option1_title || "Option 1",
    hotels: mapH(full.hotels),
@@ -9297,7 +9297,7 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
   const addOption = () => setSimpleData(p => ({ ...p, options: [...p.options, { ...EMPTY_SIMPLE_OPT(), name:`Option ${p.options.length+1}` }] }));
   const removeOption = (oi) => setSimpleData(p => ({ ...p, options: p.options.filter((_,i) => i!==oi) }));
   const updOption = (oi, field, val) => setSimpleData(p => ({ ...p, options: p.options.map((o,i) => i===oi ? { ...o, [field]:val } : o) }));
-  const addOptionHotel = (oi) => setSimpleData(p => ({ ...p, options: p.options.map((o,i) => i===oi ? { ...o, hotels:[...o.hotels,{name:"",nights:"",room_type:"",meals:""}] } : o) }));
+  const addOptionHotel = (oi) => setSimpleData(p => ({ ...p, options: p.options.map((o,i) => i===oi ? { ...o, hotels:[...o.hotels,{name:"",city:"",nights:"",room_type:"",meals:""}] } : o) }));
   const updOptionHotel = (oi, hi, field, val) => setSimpleData(p => ({ ...p, options: p.options.map((o,i) => i===oi ? { ...o, hotels:o.hotels.map((h,j) => j===hi ? { ...h, [field]:val } : h) } : o) }));
   const removeOptionHotel = (oi, hi) => setSimpleData(p => ({ ...p, options: p.options.map((o,i) => i===oi ? { ...o, hotels:o.hotels.filter((_,j) => j!==hi) } : o) }));
 
@@ -9327,11 +9327,11 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
         </div>
         <div>
          <SLabel>Start Date</SLabel>
-         <SInput type="date" value={simpleData.start_date} onChange={e=>updS("start_date",e.target.value)}/>
+         <SInput type="date" value={simpleData.start_date} onChange={e=>{ updS("start_date",e.target.value); if(simpleData.end_date && simpleData.end_date < e.target.value) updS("end_date",""); }}/>
         </div>
         <div>
          <SLabel>End Date</SLabel>
-         <SInput type="date" value={simpleData.end_date} onChange={e=>updS("end_date",e.target.value)}/>
+         <SInput type="date" value={simpleData.end_date} min={simpleData.start_date||undefined} onChange={e=>updS("end_date",e.target.value)}/>
         </div>
         <div>
          <SLabel>Adults</SLabel>
@@ -9384,10 +9384,14 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
              <button onClick={() => addOptionHotel(oi)} style={{ background:"#EEF3F9", border:"1px solid #D5E1EE", borderRadius:6, color:"#1A6B8A", fontSize:11, padding:"3px 9px", cursor:"pointer" }}>+ Hotel</button>
             </div>
             {(opt.hotels||[]).map((h, hi) => (
-             <div key={hi} style={{ display:"grid", gridTemplateColumns:"2fr 1fr 1fr 1fr auto", gap:8, marginBottom:8, alignItems:"end" }}>
+             <div key={hi} style={{ display:"grid", gridTemplateColumns:"2fr 1.5fr 0.7fr 1fr 1fr auto", gap:8, marginBottom:8, alignItems:"end" }}>
               <div>
                {hi===0 && <SLabel>Hotel Name</SLabel>}
                <SInput placeholder="e.g. Taj Kumarakom" value={h.name} onChange={e=>updOptionHotel(oi,hi,"name",e.target.value)}/>
+              </div>
+              <div>
+               {hi===0 && <SLabel>City</SLabel>}
+               <SInput placeholder="e.g. Phuket" value={h.city||""} onChange={e=>updOptionHotel(oi,hi,"city",e.target.value)}/>
               </div>
               <div>
                {hi===0 && <SLabel>Nights</SLabel>}
@@ -10144,8 +10148,8 @@ body{padding-bottom:80px}
         placeholder="— Select city —"
         loading={refLoading && !itin.destination}/>
       </F>
-      <F label="Start Date"><Inp type="date" value={itin.start_date} onChange={e=>upd("start_date",e.target.value)}/></F>
-      <F label="End Date"><Inp type="date" value={itin.end_date} onChange={e=>upd("end_date",e.target.value)}/></F>
+      <F label="Start Date"><Inp type="date" value={itin.start_date} onChange={e=>{ upd("start_date",e.target.value); if(itin.end_date && itin.end_date < e.target.value) upd("end_date",""); }}/></F>
+      <F label="End Date"><Inp type="date" value={itin.end_date} min={itin.start_date||undefined} onChange={e=>upd("end_date",e.target.value)}/></F>
       <F label="Adults"><Inp type="number" min={1} value={itin.pax} onChange={e=>upd("pax",Number(e.target.value))}/></F>
       <F label="Kids"><Inp type="number" min={0} value={itin.kids} onChange={e=>upd("kids",Number(e.target.value))}/></F>
       <F label="Tour Type">
