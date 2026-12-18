@@ -8100,9 +8100,9 @@ const DEST_VENDOR_KEYS = {
 };
 
 const SLabel = ({ children }) => <div style={{ fontSize:12, fontWeight:600, color:"#374151", marginBottom:4 }}>{children}</div>;
-const SInput = ({ placeholder, value, onChange, type="text", style: sty={} }) => (
+const SInput = ({ placeholder, value, onChange, type="text", style: sty={}, ...rest }) => (
  <input type={type} placeholder={placeholder} value={value} onChange={onChange}
-  style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, outline:"none", boxSizing:"border-box", ...sty }}/>
+  style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, outline:"none", boxSizing:"border-box", ...sty }} {...rest}/>
 );
 const STextarea = ({ placeholder, value, onChange, rows=3 }) => (
  <textarea placeholder={placeholder} value={value} onChange={onChange} rows={rows}
@@ -9349,7 +9349,7 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
         </div>
         <div>
          <SLabel>End Date</SLabel>
-         <SInput type="date" value={simpleData.end_date} min={simpleData.start_date||undefined} onChange={e=>updS("end_date",e.target.value)}/>
+         <SInput type="date" value={simpleData.end_date} min={simpleData.start_date||undefined} onChange={e=>{ if(simpleData.start_date && e.target.value < simpleData.start_date) return; updS("end_date",e.target.value); }}/>
         </div>
         <div>
          <SLabel>Adults</SLabel>
@@ -9485,7 +9485,7 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
           <div style={{ background:"#1E3A5F", color:"#fff", borderRadius:8, padding:"4px 10px", fontSize:12, fontWeight:700, whiteSpace:"nowrap" }}>Day {d.day}</div>
           <div style={{ flex:1, display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
            <SInput placeholder="Location / City" value={d.location} onChange={e=>updDay(idx,"location",e.target.value)}/>
-           <SInput type="date" value={d.date} onChange={e=>updDay(idx,"date",e.target.value)}/>
+           <SInput type="date" value={d.date} min={(idx>0?simpleData.days[idx-1].date:simpleData.start_date)||undefined} onChange={e=>{ const minD=idx>0?simpleData.days[idx-1].date:simpleData.start_date; if(minD && e.target.value < minD) return; updDay(idx,"date",e.target.value); }}/>
           </div>
           {simpleData.days.length > 1 && (
            <button onClick={() => removeDay(idx)} style={{ background:"none", border:"1px solid #FCA5A5", borderRadius:7, color:"#EF4444", cursor:"pointer", padding:"6px 10px", fontSize:12 }}>✕</button>
@@ -10398,7 +10398,7 @@ body{padding-bottom:80px}
            </div>
            <div>
             <div style={{ fontSize:10, color:"#64748B", textTransform:"uppercase", letterSpacing:.5, marginBottom:3 }}>Date</div>
-            <input type="date" value={day.date} onChange={e=>updDay(dayIdx,"date",e.target.value)} style={{ ...IS, padding:"6px 9px", fontSize:12 }}/>
+            <input type="date" value={day.date} min={(dayIdx>0?itin.days[dayIdx-1].date:itin.start_date)||undefined} onChange={e=>{ const minD=dayIdx>0?itin.days[dayIdx-1].date:itin.start_date; if(minD && e.target.value < minD) return; updDay(dayIdx,"date",e.target.value); }} style={{ ...IS, padding:"6px 9px", fontSize:12 }}/>
            </div>
            <div>
             <div style={{ fontSize:10, color:"#64748B", textTransform:"uppercase", letterSpacing:.5, marginBottom:3 }}>Destination</div>
