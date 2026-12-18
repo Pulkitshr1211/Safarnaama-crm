@@ -4377,7 +4377,11 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
   const safeInvs = Array.isArray(invoices) ? invoices : [];
   const safeVchs = Array.isArray(vouchers) ? vouchers : [];
   const safeItins = Array.isArray(allItineraries) ? allItineraries : [];
-  const leadItin = safeItins.filter(x=>x.lead_id===lead.id).sort((a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0))[0];
+  const leadItin = safeItins.filter(x=>x.lead_id===lead.id).sort((a,b)=>{
+   const td = new Date(b.created_at||0) - new Date(a.created_at||0);
+   if (td !== 0) return td;
+   return (b.id||"").localeCompare(a.id||""); // tiebreak by ID (newer IDs are lexically greater)
+  })[0];
   const leadInv  = safeInvs.filter(x=>x.lead_id===lead.id).sort((a,b)=>new Date(b.date||0)-new Date(a.date||0))[0];
   const leadVch  = safeVchs.find(x=>x.lead_id===lead.id);
   const EyeIcon = () => <svg viewBox="0 0 24 24" width={13} height={13} fill="currentColor"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>;
@@ -8477,8 +8481,8 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
    ? Math.max(0, ...itineraries.filter(x => x.lead_id === normalizedItin.lead_id).map(x => Number(x.version||0)))
    : Number(normalizedItin.version||0);
   const versionedItin = saveAsNewVersion
-   ? { ...normalizedItin, id: `ITN${Date.now().toString().slice(-6)}`, version: latestVersion + 1, created_at: today() }
-   : { ...normalizedItin, version: (normalizedItin.version || 1), created_at: normalizedItin.created_at || today() };
+   ? { ...normalizedItin, id: `ITN${Date.now().toString().slice(-6)}`, version: latestVersion + 1, created_at: new Date().toISOString() }
+   : { ...normalizedItin, version: (normalizedItin.version || 1), created_at: normalizedItin.created_at || new Date().toISOString() };
   // Upload any data: URIs to Supabase Storage so images are accessible on all devices
   const savedItin = await uploadDataUris(versionedItin);
   // Also update the in-editor state so the UI immediately shows the cloud URLs
@@ -8847,7 +8851,21 @@ Rules:
                 setTimeout(() => URL.revokeObjectURL(url), 300000);
                }}>👁 View HTML</Btn>
                <Btn v="secondary" s={{ flex:1 }} onClick={() => {
-                setQuickModal({ lead_id: it.lead_id||"", text: it._quick_prompt||"", parsing:false });
+                const extractedText = it.generated_html
+                 ? it.generated_html
+                    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+                    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+                    .replace(/<(h[1-6])[^>]*>/gi, '\n\n### ')
+                    .replace(/<\/h[1-6]>/gi, '\n')
+                    .replace(/<(p|div|tr|li|br)[^>]*>/gi, '\n')
+                    .replace(/<\/(th|td)>/gi, '\t')
+                    .replace(/<[^>]+>/g, '')
+                    .replace(/&nbsp;/g, ' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"')
+                    .replace(/\t\t+/g, '\t')
+                    .replace(/\n{3,}/g, '\n\n')
+                    .trim()
+                 : (it._quick_prompt||"");
+                setQuickModal({ lead_id: it.lead_id||"", text: extractedText, parsing:false });
                }}>✏ Re-generate</Btn>
                </>
               ) : (<>
