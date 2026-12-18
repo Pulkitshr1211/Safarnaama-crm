@@ -9308,7 +9308,9 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
  if (view === "simple") {
   const addSimpleDay = () => {
    const dayNum = (simpleData.days.length || 0) + 1;
-   setSimpleData(p => ({ ...p, days: [...p.days, { day: dayNum, date:"", location:"", activities:"" }] }));
+   const dateObj = simpleData.start_date ? new Date(new Date(simpleData.start_date).getTime() + (dayNum-1)*86400000) : null;
+   const dateStr = dateObj ? dateObj.toISOString().split("T")[0] : "";
+   setSimpleData(p => ({ ...p, days: [...p.days, { day: dayNum, date: dateStr, location:"", activities:"" }] }));
   };
   const updDay = (idx, field, val) => setSimpleData(p => ({ ...p, days: p.days.map((d,i) => i===idx ? { ...d, [field]:val } : d) }));
   const removeDay = (idx) => setSimpleData(p => ({ ...p, days: p.days.filter((_,i) => i!==idx).map((d,i) => ({ ...d, day:i+1 })) }));
@@ -9345,7 +9347,7 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
         </div>
         <div>
          <SLabel>Start Date</SLabel>
-         <SInput type="date" value={simpleData.start_date} onChange={e=>{ updS("start_date",e.target.value); if(simpleData.end_date && simpleData.end_date < e.target.value) updS("end_date",""); }}/>
+         <SInput type="date" value={simpleData.start_date} onChange={e=>{ const newStart=e.target.value; setSimpleData(p=>({ ...p, start_date:newStart, end_date:(p.end_date && p.end_date < newStart)?"":p.end_date, days: p.days.map((d,i)=>({ ...d, date: newStart ? new Date(new Date(newStart).getTime()+i*86400000).toISOString().split("T")[0] : d.date })) })); }}/>
         </div>
         <div>
          <SLabel>End Date</SLabel>
