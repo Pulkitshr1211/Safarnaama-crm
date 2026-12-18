@@ -4647,6 +4647,123 @@ app.delete("/api/leads/documents/:docId", async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// TELEPHONY — Exotel click-to-call (Option B: mobile leg)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// GET /api/call-logs/:leadId — fetch all call logs for a lead
+app.get("/api/call-logs/:leadId", async (req, res) => {
+ const { data, error } = await db.from("call_logs").select("*").eq("lead_id", req.params.leadId).order("created_at", { ascending: false });
+ if (error) return res.status(500).json({ error: error.message });
+ res.json(data || []);
+});
+
+// PUT /api/call-logs/:id — update notes on a call log
+app.put("/api/call-logs/:id", async (req, res) => {
+ const { notes } = req.body;
+ const { data, error } = await db.from("call_logs").update({ notes }).eq("id", req.params.id).select().single();
+ if (error) return res.status(500).json({ error: error.message });
+ res.json(data);
+});
+
+// POST /api/call/initiate — trigger Exotel mobile-leg call
+app.post("/api/call/initiate", async (req, res) => {
+ const { lead_id, client_number, agent_name } = req.body;
+ if (!lead_id || !client_number) return res.status(400).json({ error: "lead_id and client_number required" });
+
+ // Load telephony settings
+ const { data: settingsRow } = await db.from("app_settings").select("value").eq("key", "telephony").single();
+ const cfg = settingsRow?.value || {};
+ const { exotel_account_sid, exotel_api_key, exotel_api_token, exotel_virtual_number, default_agent_mobile } = cfg;
+ if (!exotel_account_sid || !exotel_api_key || !exotel_api_token || !exotel_virtual_number) {
+  return res.status(400).json({ error: "Exotel not configured. Set up telephony in Settings." });
+ }
+ const agentMobile = default_agent_mobile;
+ if (!agentMobile) return res.status(400).json({ error: "Agent mobile not configured in Settings." });
+
+ // Create call log record first (get its ID for webhook URL)
+ const { data: callLog, error: logErr } = await db.from("call_logs").insert({
+  lead_id, agent_name: agent_name || "Agent", agent_mobile: agentMobile,
+  client_number, status: "initiated", started_at: new Date().toISOString()
+ }).select().single();
+ if (logErr) return res.status(500).json({ error: logErr.message });
+
+ const backendUrl = process.env.BACKEND_URL || `http://localhost:${process.env.PORT || 3001}`;
+ const webhookUrl = `${backendUrl}/webhook/call/${callLog.id}`;
+
+ // Exotel connect API — calls agent mobile first, then bridges to client
+ const params = new URLSearchParams({
+  From: agentMobile, To: client_number,
+  CallerId: exotel_virtual_number,
+  Record: "true",
+  StatusCallback: webhookUrl,
+  StatusCallbackEvent: "terminal",
+  StatusCallbackContentType: "application/json"
+ });
+ const authStr = Buffer.from(`${exotel_api_key}:${exotel_api_token}`).toString("base64");
+
+ try {
+  const exRes = await axios.post(
+   `https://api.exotel.com/v1/Accounts/${exotel_account_sid}/Calls/connect.json`,
+   params.toString(),
+   { headers: { Authorization: `Basic ${authStr}`, "Content-Type": "application/x-www-form-urlencoded" } }
+  );
+  const callSid = exRes.data?.Call?.Sid;
+  await db.from("call_logs").update({ call_sid: callSid, status: "in-progress" }).eq("id", callLog.id);
+  res.json({ success: true, call_log_id: callLog.id, call_sid: callSid });
+ } catch (e) {
+  await db.from("call_logs").update({ status: "failed" }).eq("id", callLog.id);
+  console.error("[Exotel] initiate error:", e.response?.data || e.message);
+  res.status(502).json({ error: "Exotel API error: " + (e.response?.data?.RestException?.Message || e.message) });
+ }
+});
+
+// POST /webhook/call/:callLogId — Exotel posts here when call ends (no auth required)
+app.post("/webhook/call/:callLogId", express.urlencoded({ extended: true }), async (req, res) => {
+ const { callLogId } = req.params;
+ const { Status, Duration, RecordingUrl } = req.body;
+ res.sendStatus(200); // ack immediately
+
+ const { data: callLog } = await db.from("call_logs").select("*").eq("id", callLogId).single();
+ if (!callLog) return;
+
+ const durationSec = parseInt(Duration) || 0;
+ let recordingStorageUrl = null;
+
+ // Download recording from Exotel → upload to Supabase Storage
+ if (RecordingUrl && Status === "completed" && durationSec > 0) {
+  try {
+   const { data: settingsRow } = await db.from("app_settings").select("value").eq("key", "telephony").single();
+   const cfg = settingsRow?.value || {};
+   const authStr = Buffer.from(`${cfg.exotel_api_key}:${cfg.exotel_api_token}`).toString("base64");
+   const recRes = await axios.get(RecordingUrl, {
+    headers: { Authorization: `Basic ${authStr}` },
+    responseType: "arraybuffer"
+   });
+   const filename = `call-recordings/${callLog.lead_id}/${callLogId}.mp3`;
+   await supabase.storage.from("crm-files").upload(filename, Buffer.from(recRes.data), { contentType: "audio/mpeg", upsert: true });
+   const { data: { publicUrl } } = supabase.storage.from("crm-files").getPublicUrl(filename);
+   recordingStorageUrl = publicUrl;
+  } catch (e) {
+   console.error("[Exotel] recording save error:", e.message);
+  }
+ }
+
+ // Update call log
+ await db.from("call_logs").update({
+  status: Status?.toLowerCase() || "completed",
+  duration_seconds: durationSec,
+  recording_url: recordingStorageUrl,
+  ended_at: new Date().toISOString()
+ }).eq("id", callLogId);
+
+ // Update lead follow_up_note with call summary
+ const mins = Math.floor(durationSec / 60), secs = durationSec % 60;
+ const durStr = durationSec > 0 ? `${mins}m ${secs}s` : "No answer";
+ const noteStr = `📞 Called ${new Date().toLocaleDateString("en-IN", { day:"numeric", month:"short", year:"numeric" })} — ${durStr}`;
+ await db.from("leads").update({ follow_up_note: noteStr }).eq("id", callLog.lead_id);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // REACT ROUTER FALLBACK (production) — any non-API route serves index.html
 // ─────────────────────────────────────────────────────────────────────────────
 if (existsSync(path.join(BUILD, "index.html"))) {

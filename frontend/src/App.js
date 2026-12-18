@@ -4267,7 +4267,44 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
  );
 }
 
- function PageLeads({ leads, setLeads, users, currentUser, onPickMethod, onQuickItin, onDownloadLeads, onUploadLeads, bizSettings, setBizSettings, refData, refLoading, toast$, onPreview, invoices, vouchers, itineraries: allItineraries, companyProfile }) {
+ function CallLogEntry({ log, fmtDur, fmtDt, onSaveNote }) {
+ const [editing, setEditing] = useState(false);
+ const [note, setNote] = useState(log.notes||"");
+ const statusColor = { completed:"#16a34a", "no-answer":"#dc2626", busy:"#f59e0b", failed:"#dc2626", initiated:"#64748B", "in-progress":"#1A6B8A" }[log.status] || "#64748B";
+ return (
+  <div style={{ border:"1px solid #E6ECF5", borderRadius:10, padding:14, marginBottom:10, background:"#FAFCFF" }}>
+   <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:8 }}>
+    <div>
+     <span style={{ fontWeight:700, fontSize:13, color:"#0F172A" }}>📞 {fmtDt(log.started_at)}</span>
+     <span style={{ marginLeft:10, fontSize:11, fontWeight:700, color:statusColor, background:statusColor+"18", padding:"2px 8px", borderRadius:20 }}>{log.status}</span>
+    </div>
+    <div style={{ fontSize:12, color:"#64748B", fontWeight:600 }}>{fmtDur(log.duration_seconds)}</div>
+   </div>
+   <div style={{ fontSize:11, color:"#64748B", marginBottom:8 }}>Agent: {log.agent_name || "—"} &nbsp;·&nbsp; To: {log.client_number}</div>
+   {log.recording_url ? (
+    <div style={{ marginBottom:8 }}>
+     <audio controls src={log.recording_url} style={{ width:"100%", height:32 }}/>
+     <a href={log.recording_url} download={`call-${log.id}.mp3`} style={{ fontSize:11, color:"#1A6B8A", display:"inline-block", marginTop:4 }}>⬇ Download recording</a>
+    </div>
+   ) : log.status==="completed" ? (
+    <div style={{ fontSize:11, color:"#94A3B8", marginBottom:8 }}>Recording processing…</div>
+   ) : null}
+   {editing ? (
+    <div style={{ display:"flex", gap:6 }}>
+     <input autoFocus value={note} onChange={e=>setNote(e.target.value)} placeholder="Add call notes…" style={{ flex:1, border:"1px solid #D5E1EE", borderRadius:7, padding:"5px 10px", fontSize:12, outline:"none" }}/>
+     <button onClick={()=>{ onSaveNote(note); setEditing(false); }} style={{ background:"#1A6B8A", color:"#fff", border:"none", borderRadius:7, padding:"5px 12px", fontSize:12, cursor:"pointer" }}>Save</button>
+     <button onClick={()=>setEditing(false)} style={{ background:"#F1F5F9", border:"none", borderRadius:7, padding:"5px 10px", fontSize:12, cursor:"pointer" }}>✕</button>
+    </div>
+   ) : (
+    <div style={{ fontSize:12, color: note ? "#374151" : "#94A3B8", cursor:"pointer" }} onClick={()=>setEditing(true)}>
+     {note || "📝 Add notes…"}
+    </div>
+   )}
+  </div>
+ );
+}
+
+function PageLeads({ leads, setLeads, users, currentUser, onPickMethod, onQuickItin, onDownloadLeads, onUploadLeads, bizSettings, setBizSettings, refData, refLoading, toast$, onPreview, invoices, vouchers, itineraries: allItineraries, companyProfile }) {
  const allDestinations = [...(refData?.destinations||[]), ...(bizSettings.custom_destinations||[])];
  const addCustomDest  = val => setBizSettings(p=>({...p, custom_destinations:[...new Set([...(p.custom_destinations||[]),val])]}));
  const leadStatuses = bizSettings?.lead_statuses || ["New","Quote Requested","Quote Received","Quote Sent","Confirmed","Cancelled"];
@@ -4279,7 +4316,39 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
  const [editingId, setEditingId] = useState(null);
  const [waModal, setWaModal]     = useState(null);
  const [docsModal, setDocsModal] = useState(null);
+ const [callModal, setCallModal] = useState(null);   // { lead } — calling in progress
+ const [callLogsModal, setCallLogsModal] = useState(null); // { lead, logs }
+ const [callTimer, setCallTimer] = useState(0);
+ const [callStatus, setCallStatus] = useState(""); // "calling" | "connected" | "done" | "failed"
+ const [telephonyEnabled, setTelephonyEnabled] = useState(false);
  const fileRef = useRef();
+ const callTimerRef = useRef(null);
+ useEffect(() => {
+  fetch("/api/settings/telephony", { headers:{ Authorization:`Bearer ${localStorage.getItem("crm_token")}` } })
+   .then(r=>r.json()).then(d=>setTelephonyEnabled(!!(d?.exotel_account_sid && d?.default_agent_mobile))).catch(()=>{});
+ }, []);
+ const startCall = async (lead) => {
+  if (!lead.phone) return toast$("No phone number on this lead", true);
+  setCallModal({ lead }); setCallStatus("calling"); setCallTimer(0);
+  callTimerRef.current = setInterval(() => setCallTimer(t => t+1), 1000);
+  try {
+   const r = await fetch("/api/call/initiate", { method:"POST", headers:{ "Content-Type":"application/json", Authorization:`Bearer ${localStorage.getItem("crm_token")}` }, body: JSON.stringify({ lead_id: lead.id, client_number: lead.phone, agent_name: currentUser?.name || "Agent" }) });
+   const d = await r.json();
+   if (!r.ok) { clearInterval(callTimerRef.current); setCallStatus("failed"); toast$(d.error || "Call failed", true); return; }
+   setCallStatus("connected");
+  } catch(e) { clearInterval(callTimerRef.current); setCallStatus("failed"); }
+ };
+ const endCall = () => { clearInterval(callTimerRef.current); setCallModal(null); setCallStatus(""); setCallTimer(0); };
+ const fmtTimer = s => `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`;
+ const openCallLogs = async (lead) => {
+  const r = await fetch(`/api/call-logs/${lead.id}`, { headers:{ Authorization:`Bearer ${localStorage.getItem("crm_token")}` } });
+  const logs = await r.json();
+  setCallLogsModal({ lead, logs: Array.isArray(logs) ? logs : [] });
+ };
+ const saveCallNote = async (logId, notes, lead) => {
+  await fetch(`/api/call-logs/${logId}`, { method:"PUT", headers:{ "Content-Type":"application/json", Authorization:`Bearer ${localStorage.getItem("crm_token")}` }, body: JSON.stringify({ notes }) });
+  openCallLogs(lead);
+ };
  const fld = k => e => setForm(p=>({...p,[k]:e.target.value}));
  const calcDuration = (start, end) => {
   if (!start || !end) return { days: 0, nights: 0 };
@@ -4472,6 +4541,8 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
       <svg viewBox="0 0 24 24" width={11} height={11} fill="#fff"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51a12.8 12.8 0 0 0-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.12.555 4.11 1.52 5.838L0 24l6.335-1.495A11.95 11.95 0 0 0 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.818a9.83 9.83 0 0 1-5.012-1.374l-.36-.214-3.727.879.925-3.63-.235-.374A9.804 9.804 0 0 1 2.18 12c0-5.418 4.402-9.818 9.82-9.818 5.418 0 9.818 4.4 9.818 9.818 0 5.418-4.4 9.818-9.818 9.818z"/></svg>
       WA
      </button>
+     {telephonyEnabled && lead.phone && <button title="Click to Call" onClick={()=>startCall(lead)} style={{ display:"flex", alignItems:"center", gap:3, background:"#1A6B8A", border:"none", borderRadius:5, padding:"2px 7px", cursor:"pointer", fontSize:10, color:"#fff", fontWeight:700, fontFamily:"inherit" }}>📞 Call</button>}
+     {telephonyEnabled && <button title="Call History" onClick={()=>openCallLogs(lead)} style={{ display:"flex", alignItems:"center", gap:3, background:"none", border:"1px solid #D5E1EE", borderRadius:5, padding:"2px 7px", cursor:"pointer", fontSize:10, color:"#1A6B8A", fontWeight:600, fontFamily:"inherit" }}>🕐 History</button>}
      <Btn v="ghost" s={{ padding:"2px 6px", fontSize:10, color:"#64748b" }} onClick={()=>setDocsModal(lead)} title="Lead documents">📎 Docs</Btn>
      <Btn v="ghost" s={{ padding:"2px 6px", fontSize:10, color:"#64748b" }} onClick={()=>onPickMethod(lead,"quote")} title="Send vendor email">Quote</Btn>
      <Btn v="ghost" s={{ padding:"2px 6px", fontSize:10 }} onClick={()=>{ setShowAdd(true); setEditingId(lead.id); setForm({ name:lead.name||"", email:lead.email||"", phone:lead.phone||"", destination:lead.destination||"", pax:lead.pax||2, kids:lead.kids||0, kids_ages:lead.kids_ages||"", budget:lead.budget||"", budget_currency:lead.budget_currency||"INR", travel_date:lead.travel_date||"", end_date:lead.end_date||"", notes:lead.notes||"", assigned_to:lead.assigned_to||"", source:lead.source||"", follow_up_date:lead.follow_up_date||"", follow_up_note:lead.follow_up_note||"" }); window.scrollTo({ top:0, behavior:"smooth" }); }}>Edit</Btn>
@@ -4489,6 +4560,60 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
  </div>
  {waModal && <WhatsAppModal lead={waModal} bizSettings={bizSettings} companyProfile={companyProfile} onClose={()=>setWaModal(null)}/>}
  {docsModal && <LeadDocsModal lead={docsModal} onClose={()=>setDocsModal(null)} toast$={toast$}/>}
+
+ {/* ── CALL IN PROGRESS MODAL ── */}
+ {callModal && (
+  <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,.55)", display:"flex", alignItems:"center", justifyContent:"center", zIndex:9999 }}>
+   <div style={{ background:"#fff", borderRadius:16, padding:32, width:340, textAlign:"center", boxShadow:"0 24px 64px rgba(0,0,0,.3)" }}>
+    <div style={{ fontSize:40, marginBottom:12 }}>
+     {callStatus==="calling" ? "📲" : callStatus==="connected" ? "📞" : callStatus==="failed" ? "❌" : "📞"}
+    </div>
+    <div style={{ fontWeight:700, fontSize:16, color:"#0F172A", marginBottom:4 }}>{callModal.lead.name}</div>
+    <div style={{ fontSize:13, color:"#64748B", marginBottom:16 }}>{callModal.lead.phone}</div>
+    {callStatus==="calling" && <div style={{ fontSize:13, color:"#1A6B8A", marginBottom:8 }}>📲 Ringing your mobile first…</div>}
+    {callStatus==="connected" && <div style={{ fontSize:13, color:"#16a34a", marginBottom:8 }}>✅ Connected — call in progress</div>}
+    {callStatus==="failed" && <div style={{ fontSize:13, color:"#dc2626", marginBottom:8 }}>Call failed — check Exotel settings</div>}
+    {(callStatus==="calling"||callStatus==="connected") && (
+     <div style={{ fontSize:28, fontWeight:800, color:"#0F172A", letterSpacing:2, marginBottom:20, fontVariantNumeric:"tabular-nums" }}>{fmtTimer(callTimer)}</div>
+    )}
+    <div style={{ fontSize:11, color:"#94A3B8", marginBottom:20 }}>Exotel will auto-record. Recording saved after call ends.</div>
+    <button onClick={endCall} style={{ background:"#dc2626", color:"#fff", border:"none", borderRadius:8, padding:"10px 28px", fontSize:14, fontWeight:700, cursor:"pointer" }}>
+     {callStatus==="failed" ? "Close" : "Done / Hang Up"}
+    </button>
+   </div>
+  </div>
+ )}
+
+ {/* ── CALL HISTORY MODAL ── */}
+ {callLogsModal && (() => {
+  const { lead, logs } = callLogsModal;
+  const fmtDur = s => s>0 ? `${Math.floor(s/60)}m ${s%60}s` : "No answer";
+  const fmtDt = d => d ? new Date(d).toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}) : "";
+  return (
+   <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,.55)", display:"flex", alignItems:"center", justifyContent:"center", zIndex:9999 }}>
+    <div style={{ background:"#fff", borderRadius:16, padding:0, width:"min(560px,96vw)", maxHeight:"85vh", display:"flex", flexDirection:"column", boxShadow:"0 24px 64px rgba(0,0,0,.3)" }}>
+     <div style={{ padding:"18px 22px", borderBottom:"1px solid #E6ECF5", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+      <div>
+       <div style={{ fontWeight:700, fontSize:15, color:"#0F172A" }}>📞 Call History</div>
+       <div style={{ fontSize:12, color:"#64748B", marginTop:2 }}>{lead.name} — {lead.phone}</div>
+      </div>
+      <button onClick={()=>setCallLogsModal(null)} style={{ background:"none", border:"none", cursor:"pointer", fontSize:22, color:"#94A3B8" }}>×</button>
+     </div>
+     <div style={{ overflowY:"auto", padding:"14px 22px", flex:1 }}>
+      {logs.length===0 ? (
+       <div style={{ textAlign:"center", padding:"32px 0", color:"#94A3B8", fontSize:13 }}>No calls recorded yet.</div>
+      ) : logs.map(log => {
+       const [noteVal, setNoteVal] = [log.notes||"", null]; // read-only display; edit inline below
+       return (
+        <CallLogEntry key={log.id} log={log} fmtDur={fmtDur} fmtDt={fmtDt} onSaveNote={(notes)=>saveCallNote(log.id, notes, lead)}/>
+       );
+      })}
+     </div>
+    </div>
+   </div>
+  );
+ })()}
+
  </div>
  );
 }
@@ -6223,6 +6348,43 @@ function PaymentDetailsSection({ bizSettings, setBizSettings, toast$ }) {
   </SettingsSection>
  );
 }
+function TelephonySection({ toast$ }) {
+ const DEFAULTS = { exotel_account_sid:"", exotel_api_key:"", exotel_api_token:"", exotel_virtual_number:"", default_agent_mobile:"" };
+ const [cfg, setCfg] = useState(DEFAULTS);
+ const [saving, setSaving] = useState(false);
+ useEffect(() => {
+  fetch("/api/settings/telephony", { headers:{ Authorization:`Bearer ${localStorage.getItem("crm_token")}` } })
+   .then(r=>r.json()).then(d=>{ if(d && typeof d==="object" && d.exotel_account_sid!==undefined) setCfg({...DEFAULTS,...d}); }).catch(()=>{});
+ }, []);
+ const save = async () => {
+  setSaving(true);
+  const r = await fetch("/api/settings/telephony", { method:"PUT", headers:{ "Content-Type":"application/json", Authorization:`Bearer ${localStorage.getItem("crm_token")}` }, body: JSON.stringify(cfg) });
+  setSaving(false);
+  if (r.ok) toast$("Telephony settings saved"); else toast$("Save failed", true);
+ };
+ const inp = { width:"100%", border:"1px solid #D5E1EE", borderRadius:8, padding:"8px 12px", fontSize:13, outline:"none", boxSizing:"border-box" };
+ const lbl = { fontSize:11, fontWeight:600, color:"#64748B", textTransform:"uppercase", letterSpacing:.5, marginBottom:4, display:"block" };
+ return (
+  <SettingsSection title="📞 Telephony — Exotel (Click-to-Call)">
+   <div style={{ background:"#EFF6FF", border:"1px solid #BFDBFE", borderRadius:8, padding:"10px 14px", fontSize:12, color:"#1E40AF", marginBottom:16 }}>
+    <strong>Option B — Mobile leg:</strong> When you click Call on a lead, Exotel first rings your mobile. Pick up → Exotel bridges the call to the client. Recording saved automatically.
+   </div>
+   <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+    <div><label style={lbl}>Exotel Account SID</label><input style={inp} value={cfg.exotel_account_sid} onChange={e=>setCfg(p=>({...p,exotel_account_sid:e.target.value}))} placeholder="e.g. safarnaama123"/></div>
+    <div><label style={lbl}>Virtual Number (Caller ID)</label><input style={inp} value={cfg.exotel_virtual_number} onChange={e=>setCfg(p=>({...p,exotel_virtual_number:e.target.value}))} placeholder="e.g. 08048XXXXXX"/></div>
+    <div><label style={lbl}>API Key</label><input style={inp} value={cfg.exotel_api_key} onChange={e=>setCfg(p=>({...p,exotel_api_key:e.target.value}))} placeholder="From Exotel dashboard"/></div>
+    <div><label style={lbl}>API Token</label><input type="password" style={inp} value={cfg.exotel_api_token} onChange={e=>setCfg(p=>({...p,exotel_api_token:e.target.value}))} placeholder="From Exotel dashboard"/></div>
+    <div style={{ gridColumn:"1/3" }}><label style={lbl}>Agent Mobile Number (your phone that rings first)</label><input style={inp} value={cfg.default_agent_mobile} onChange={e=>setCfg(p=>({...p,default_agent_mobile:e.target.value}))} placeholder="+919XXXXXXXXX or 09XXXXXXXXX"/></div>
+   </div>
+   <div style={{ fontSize:11, color:"#64748B", marginBottom:14 }}>
+    Webhook URL to paste in Exotel dashboard (for reference):<br/>
+    <code style={{ background:"#F1F5F9", padding:"2px 7px", borderRadius:4, fontSize:11 }}>{window.location.origin.replace(/:\d+$/, ":3001")}/webhook/call/&#123;callLogId&#125;</code>
+   </div>
+   <Btn v="success" onClick={save} disabled={saving}>{saving?"Saving…":"Save Telephony Settings"}</Btn>
+  </SettingsSection>
+ );
+}
+
 function EmailConfigSection({ toast$ }) {
  const DEFAULTS = { imap_host:"", imap_port:993, imap_ssl:true, smtp_host:"", smtp_port:465, smtp_ssl:true, username:"", password:"", from_name:"", sent_folder:"Sent", forward_email:"" };
  const [cfg, setCfg] = useState(DEFAULTS);
@@ -6678,6 +6840,9 @@ function PageSettings({ markup, setMarkup, bizSettings, setBizSettings, toast$, 
   {/* ── DEFAULTS ── */}
   <EmergencyContactSection bizSettings={bizSettings} setBizSettings={setBizSettings} toast$={toast$}/>
   <PaymentDetailsSection bizSettings={bizSettings} setBizSettings={setBizSettings} toast$={toast$}/>
+
+  {/* ── TELEPHONY ── */}
+  <TelephonySection toast$={toast$}/>
 
   {/* ── EMAIL ── */}
   <EmailConfigSection toast$={toast$}/>
