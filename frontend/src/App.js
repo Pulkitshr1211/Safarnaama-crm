@@ -970,7 +970,7 @@ function genItinHTML(it, template, biz, profile) {
   const coverBlock = `<div style="position:relative;height:220px;overflow:hidden;background:${pc};font-family:'Segoe UI',Arial,sans-serif"><img src="${coverUrl}" alt="cover" style="position:absolute;top:0;left:0;width:100%;height:220px;object-fit:cover;display:block" onerror="this.style.display='none'"/><div style="position:absolute;top:0;left:0;right:0;bottom:0;background:linear-gradient(to bottom,rgba(0,0,0,.1),rgba(0,0,0,.65));display:flex;flex-direction:column;justify-content:flex-end;padding:20px 28px"><div style="margin-bottom:6px">${_coverLogo}</div><div style="font-size:22px;font-weight:800;color:#fff;line-height:1.2">${it.title||"Itinerary"}</div>${co.tagline?`<div style="font-size:12px;color:rgba(255,255,255,.8);margin-top:3px">${co.tagline}</div>`:""}</div></div>`;
 
   const hotelCard = h => {
-    const img = realUrl(h.image_url);
+    const img = h.show_banner !== false ? realUrl(h.image_url) : "";
     return `<div class="hotel-card">${img?`<img src="${img}" alt="${h.name||""}" class="hotel-img" onerror="this.style.display='none'"/>`:""}<div class="hotel-body"><div class="hotel-name">${h.rating?"★".repeat(Math.min(Number(h.rating)||4,5))+" ":""}${h.name||""}</div><div class="hotel-meta">📍 ${h.destination||""} &nbsp;·&nbsp; 🛏 ${roomDesc(h)} &nbsp;·&nbsp; 🍳 ${h.meals||"Breakfast"}</div><div style="display:flex;gap:14px;margin-top:6px"><div class="hotel-badge"><span class="badge-lbl">Check-in</span><strong>${h.check_in||"—"}</strong></div><div class="hotel-badge"><span class="badge-lbl">Check-out</span><strong>${h.check_out||"—"}</strong></div><div class="hotel-badge"><span class="badge-lbl">Nights</span><strong>${h.nights||"—"}</strong></div></div></div></div>`;
   };
   const hotelsBlock = (hotels, label) => hotels.length===0 ? "" : `<div class="section-title">${label}</div>${hotels.map(h => hotelCard(h)).join("")}`;
@@ -2101,7 +2101,7 @@ Return JSON only — no markdown:
  <div style={{ flex:1, overflow:"auto", padding:22, background: isDark ? "#0D1117" : undefined }}>
  {page==="dashboard" && <PageDashboard leads={leads} quotes={quotes} invoices={invoices} vendors={vendors} tasks={tasks} itineraries={itineraries} setPage={setPage} bizSettings={bizSettings}/>}
  {page==="leads" && <PageLeads leads={leads} setLeads={setLeads} users={users} currentUser={currentUser} onPickMethod={doPickMethod} onQuickItin={doQuickItinerary} onDownloadLeads={downloadLeads} onUploadLeads={uploadLeadsFile} bizSettings={bizSettings} setBizSettings={setBizSettings} refData={refData} refLoading={refLoading} toast$={toast$} onPreview={doPreview} invoices={invoices} vouchers={vouchers} itineraries={itineraries} companyProfile={companyProfile}/>}
- {page==="itinerary" && <PageItinerary leads={leads} itineraries={itineraries} setItineraries={setItineraries} initData={initItinerary} setInitData={setInitItinerary} toast$={toast$} onRequestQuote={payload => doPickMethod(payload.lead||payload, "quote")} brand={brand} quotes={quotes} bizSettings={bizSettings} setBizSettings={setBizSettings} refData={refData} refLoading={refLoading} refreshRef={refreshRef} onPreview={doPreview} vendors={vendors} mediaData={mediaData||[]} refreshMedia={refreshMedia}
+ {page==="itinerary" && <PageItinerary leads={leads} itineraries={itineraries} setItineraries={setItineraries} initData={initItinerary} setInitData={setInitItinerary} toast$={toast$} onRequestQuote={payload => doPickMethod(payload.lead||payload, "quote")} brand={brand} quotes={quotes} bizSettings={bizSettings} setBizSettings={setBizSettings} refData={refData} refLoading={refLoading} refreshRef={refreshRef} onPreview={doPreview} vendors={vendors} mediaData={mediaData||[]} refreshMedia={refreshMedia} isAdmin={isAdmin}
   onEmailItin={async (itin, tpl) => {
    const lead = leads.find(l => l.id === itin.lead_id);
    const stripData = v => (!v || v.startsWith("data:")) ? "" : v;
@@ -8048,7 +8048,7 @@ const STextarea = ({ placeholder, value, onChange, rows=3 }) => (
   style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, outline:"none", resize:"vertical", boxSizing:"border-box" }}/>
 );
 
-function PageItinerary({ leads, itineraries, setItineraries, initData, setInitData, toast$, onRequestQuote, brand = {}, quotes = [], bizSettings = {}, setBizSettings, refData, refLoading, refreshRef, onPreview, vendors = [], mediaData = [], refreshMedia, onEmailItin, onWhatsAppItin, companyProfile = {}, onEmailHtml }) {
+function PageItinerary({ leads, itineraries, setItineraries, initData, setInitData, toast$, onRequestQuote, brand = {}, quotes = [], bizSettings = {}, setBizSettings, refData, refLoading, refreshRef, onPreview, vendors = [], mediaData = [], refreshMedia, onEmailItin, onWhatsAppItin, companyProfile = {}, onEmailHtml, isAdmin = false }) {
  // Fetch special instructions directly (bypasses refData localStorage cache)
  const [siCatalog, setSiCatalog] = useState([]);
  useEffect(() => {
@@ -10456,42 +10456,56 @@ body{padding-bottom:80px}
        </div>
       )}
       {itin.hotels.map((h, idx) => {
+       const hotelBannerHidden = h.show_banner === false;
        const hotelPrimary = realImgUrl(h.image_url) || hotelImgUrl(h.name, itin.destination || h.destination, 1000, 280, idx);
        const hotelFallback = realImgUrl(h.image_url) || hotelImgUrl((h.name||"hotel")+"alt", itin.destination || h.destination, 1000, 280, idx);
        return (
         <div key={idx} style={{ background:"#FFFFFF", border:"1px solid #E6ECF5", borderRadius:12, overflow:"hidden", marginBottom:12 }}>
-         <div style={{ height:140, position:"relative", background:"#E6ECF5" }}>
-          <img
-           src={hotelPrimary}
-           alt={h.name}
-           style={{ width:"100%", height:"100%", objectFit:"cover" }}
-           onError={e => {
-            if (!e.currentTarget.dataset.fallback) {
-             e.currentTarget.dataset.fallback = "1";
-             e.currentTarget.src = hotelFallback;
-            } else {
-            const ph = e.currentTarget.parentElement?.querySelector(".hotel-ph");
-            if (ph) ph.style.display = "flex";
-             e.currentTarget.style.display = "none";
-            }
-           }}
-          />
-          <div style={{ position:"absolute", inset:0, display:"none", justifyContent:"center", alignItems:"center", background:"linear-gradient(135deg,#64748B,#94A3B8)", color:"#fff", textAlign:"center", padding:12 }} className="hotel-ph">
-           <div>
-            <div style={{ fontSize:14, fontWeight:800, lineHeight:1.2 }}>{h.name || "Hotel"}</div>
-            <div style={{ fontSize:11, opacity:.9, marginTop:4 }}>{h.destination || itin.destination || "Destination"}</div>
-            <div style={{ fontSize:10, opacity:.85, marginTop:4 }}>Image unavailable</div>
+         {/* Hotel banner — show/hide like daywise */}
+         {hotelBannerHidden ? (
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"8px 12px", background:"#F6F8FC", borderBottom:"1px solid #E6ECF5" }}>
+           <span style={{ fontSize:12, fontWeight:700, color:"#0F172A" }}>{h.name || "Hotel"} {h.destination ? `· ${h.destination}` : ""}</span>
+           <div style={{ display:"flex", gap:6 }}>
+            <button onClick={() => { updHotel(idx,"show_banner",true); }} style={{ background:"#EEF3F9", border:"1px solid #D5E1EE", borderRadius:6, color:"#1A6B8A", fontSize:11, padding:"3px 9px", cursor:"pointer" }}>Show banner</button>
+            <button onClick={() => removeHotel(idx)} style={{ background:"#FEE2E2", border:"none", borderRadius:6, color:"#B91C1C", fontSize:11, padding:"3px 9px", cursor:"pointer" }}>Remove</button>
            </div>
           </div>
-          <div style={{ position:"absolute", inset:0, background:"linear-gradient(to top, rgba(0,0,0,.6) 0%, transparent 60%)" }}/>
-          <div style={{ position:"absolute", bottom:10, left:12, color:"#fff" }}>
-           <div style={{ fontSize:14, fontWeight:700 }}>{h.name || "Hotel Name"}</div>
-           <div style={{ fontSize:11, opacity:.9 }}>
-            {"★".repeat(Math.min(h.rating||4,5))} · {h.destination}
+         ) : (
+          <div style={{ height:140, position:"relative", background:"#E6ECF5" }}>
+           <img
+            src={hotelPrimary}
+            alt={h.name}
+            style={{ width:"100%", height:"100%", objectFit:"cover" }}
+            onError={e => {
+             if (!e.currentTarget.dataset.fallback) {
+              e.currentTarget.dataset.fallback = "1";
+              e.currentTarget.src = hotelFallback;
+             } else {
+             const ph = e.currentTarget.parentElement?.querySelector(".hotel-ph");
+             if (ph) ph.style.display = "flex";
+              e.currentTarget.style.display = "none";
+             }
+            }}
+           />
+           <div style={{ position:"absolute", inset:0, display:"none", justifyContent:"center", alignItems:"center", background:"linear-gradient(135deg,#64748B,#94A3B8)", color:"#fff", textAlign:"center", padding:12 }} className="hotel-ph">
+            <div>
+             <div style={{ fontSize:14, fontWeight:800, lineHeight:1.2 }}>{h.name || "Hotel"}</div>
+             <div style={{ fontSize:11, opacity:.9, marginTop:4 }}>{h.destination || itin.destination || "Destination"}</div>
+             <div style={{ fontSize:10, opacity:.85, marginTop:4 }}>Image unavailable</div>
+            </div>
+           </div>
+           <div style={{ position:"absolute", inset:0, background:"linear-gradient(to top, rgba(0,0,0,.6) 0%, transparent 60%)" }}/>
+           <div style={{ position:"absolute", bottom:10, left:12, color:"#fff" }}>
+            <div style={{ fontSize:14, fontWeight:700 }}>{h.name || "Hotel Name"}</div>
+            <div style={{ fontSize:11, opacity:.9 }}>{"★".repeat(Math.min(h.rating||4,5))} · {h.destination}</div>
+           </div>
+           <div style={{ position:"absolute", top:8, right:8, display:"flex", gap:6 }}>
+            <button onClick={() => updHotel(idx,"show_banner",false)} style={{ background:"rgba(255,255,255,.2)", border:"1px solid rgba(255,255,255,.4)", borderRadius:6, color:"#fff", fontSize:10, padding:"3px 7px", cursor:"pointer" }}>Hide banner</button>
+            {isAdmin && <button onClick={() => { if(window.confirm("Clear this hotel image?")) updHotel(idx,"image_url",""); }} style={{ background:"rgba(183,28,28,.7)", border:"none", borderRadius:6, color:"#fff", fontSize:10, padding:"3px 7px", cursor:"pointer" }}>🗑 Clear image</button>}
+            <button onClick={() => removeHotel(idx)} style={{ background:"rgba(183,28,28,.7)", border:"none", borderRadius:6, color:"#fff", fontSize:10, padding:"3px 9px", cursor:"pointer" }}>Remove</button>
            </div>
           </div>
-          <button onClick={() => removeHotel(idx)} style={{ position:"absolute", top:8, right:8, background:"rgba(183,28,28,.7)", border:"none", borderRadius:6, color:"#fff", fontSize:11, padding:"3px 9px", cursor:"pointer" }}>Remove</button>
-         </div>
+         )}
          <div style={{ padding:14 }}>
           {(()=>{
            // Use itinerary-level destination for vendor/media lookup;
