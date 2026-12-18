@@ -2927,7 +2927,7 @@ Leave a field as empty string if not found. Only include array items that have a
   if (docType==="invoice") html = genInvoiceHTML(doc, template, bizSettings);
   else if (docType==="voucher") html = genVoucherHTML(doc, template, bizSettings);
   else if (docType==="quote") html = genQuoteHTML(doc, template, bizSettings);
-  else if (docType==="itinerary") html = genItinHTML(doc, template, bizSettings, companyProfile);
+  else if (docType==="itinerary") html = doc.generated_html || genItinHTML(doc, template, bizSettings, companyProfile);
   const print = async () => {
    // Inline the cover image as a data URI so Chrome's blob-URL print renderer doesn't drop it
    let printDoc = doc;
@@ -2949,7 +2949,7 @@ Leave a field as empty string if not found. Only include array items that have a
     } catch { /* keep original if fetch fails */ }
    }
    const printHtml = docType === "itinerary"
-    ? genItinHTML(printDoc, template, bizSettings, companyProfile)
+    ? (printDoc.generated_html || genItinHTML(printDoc, template, bizSettings, companyProfile))
     : html;
    // Add a self-contained script that waits for all images to be decoded before printing
    const printScript = `<script>(function(){var t=Date.now();function go(){var ok=[].slice.call(document.querySelectorAll('img')).every(function(i){return i.complete;});if(ok||Date.now()-t>10000){window.print();}else{setTimeout(go,120);}}if(document.readyState==='complete'){setTimeout(go,200);}else{window.addEventListener('load',function(){setTimeout(go,200);});}}());<\/script>`;
@@ -2992,9 +2992,10 @@ Leave a field as empty string if not found. Only include array items that have a
    <div>
     <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:14 }}>
      <div style={{ display:"flex", gap:8 }}>
-      {templates.map(t => (
+      {!doc.generated_html && templates.map(t => (
        <button key={t} onClick={()=>setTpl(t)} style={{ padding:"6px 16px", borderRadius:20, border:"none", cursor:"pointer", fontSize:13, fontWeight:600, background:t===template?"#1A6B8A":"#f0f4f8", color:t===template?"#fff":"#374151", transition:"all .15s" }}>{t}</button>
       ))}
+      {doc.generated_html && <span style={{ fontSize:12, color:"#4338CA", fontWeight:700, background:"#EEF2FF", padding:"5px 12px", borderRadius:20 }}>⚡ Quick Build</span>}
      </div>
      <div style={{ display:"flex", gap:8 }}>
       {docType==="itinerary" && (<>
@@ -8197,7 +8198,7 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
   pax: s.pax, kids: s.kids, lead_id: s.lead_id, lead_name: s.lead_name,
   status: s.status || "Draft",
   created_at: s.created_at || new Date().toISOString(),
-  _simple_mode: true,
+  itin_mode: "simple",
   hotels: (s.hotels||[]).filter(h=>h.name).map((h,i) => ({ id:`H${i}`, name:h.name, destination:s.destination, check_in:s.start_date, check_out:s.end_date, room_type:h.room_type||"", meals:h.meals||"CP", rating:4, cost_per_night:0, nights:Number(h.nights)||1, image_url:"" })),
   days: (s.days||[]).map(d => ({ day:d.day, date:d.date||"", title:d.location||`Day ${d.day}`, location:d.location||"", image_url:"", hotel:s.hotels?.[0]?.name||"", activities: d.activities.split('\n').map(l=>l.trim()).filter(Boolean).map((l,i)=>({ id:`A${i}`, type:"sightseeing", title:l, desc:"", time:"", cost:0 })) })),
   inclusions: (s.inclusions||"").split('\n').map(l=>l.trim()).filter(Boolean),
@@ -8807,9 +8808,11 @@ Rules:
                {it.created_at && <div style={{ fontSize:10, color:"#94A3B8", marginTop:2 }}>{new Date(it.created_at).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}</div>}
               </div>
               <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:4 }}>
-               {it.generated_html
+               {(it.itin_mode === "quick" || it.generated_html)
                 ? <span style={{ fontSize:11, color:"#4338CA", fontWeight:700, background:"#EEF2FF", padding:"4px 8px", borderRadius:999 }}>⚡ Quick</span>
-                : <span style={{ fontSize:11, color:"#334155", fontWeight:700, background:"#E3F6FC", padding:"4px 8px", borderRadius:999 }}>{`Version ${it.displayVersion || it.version || 1}`}</span>
+                : it.itin_mode === "simple"
+                 ? <span style={{ fontSize:11, color:"#15803D", fontWeight:700, background:"#DCFCE7", padding:"4px 8px", borderRadius:999 }}>📋 Simple</span>
+                 : <span style={{ fontSize:11, color:"#B45309", fontWeight:700, background:"#FEF3C7", padding:"4px 8px", borderRadius:999 }}>🗂 Detailed · v{it.displayVersion || it.version || 1}</span>
                }
                <select
                 value={it.status || "Draft"}
@@ -8871,7 +8874,7 @@ Rules:
               ) : (<>
                {onPreview && <button title="Preview itinerary" onClick={()=>onPreview("itinerary",it)} style={{ background:"none", border:"1px solid #e2e8f0", cursor:"pointer", padding:"5px 8px", borderRadius:6, color:"#64748b", display:"flex", alignItems:"center", gap:4, fontSize:11 }}><svg viewBox="0 0 24 24" width={14} height={14} fill="currentColor"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>Preview</button>}
                <Btn v="primary" s={{ flex:1 }} icon="edit" onClick={() => {
-                if (it._simple_mode) {
+                if (it.itin_mode === "simple") {
                  setSimpleData(fullToSimple(it));
                  setView("simple");
                  return;
@@ -9151,7 +9154,7 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
          <button onClick={() => setQuickModal(p=>({...p, html:null}))} style={{ padding:"9px 18px", border:"1px solid #CBD5E1", borderRadius:8, background:"#fff", color:"#64748B", fontSize:13, cursor:"pointer", fontWeight:600 }}>← Edit Details</button>
          <button onClick={() => {
           const lead = leads.find(l => l.id === quickModal.lead_id) || {};
-          const newItin = { id:`ITN${Date.now().toString().slice(-6)}`, lead_id:quickModal.lead_id||"", lead_name:lead.name||"", destination:lead.destination||"", title:`Quick — ${lead.destination||"Itinerary"} (${new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short"})})`, generated_html:quickModal.html, _quick_prompt:quickModal.text||"", status:"Draft", created_at:new Date().toISOString(), flights:[], hotels:[], days:[], inclusions:[], exclusions:[], highlights:[], option2_hotels:[], option2_inclusions:[], option2_exclusions:[] };
+          const newItin = { id:`ITN${Date.now().toString().slice(-6)}`, lead_id:quickModal.lead_id||"", lead_name:lead.name||"", destination:lead.destination||"", title:`Quick — ${lead.destination||"Itinerary"} (${new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short"})})`, generated_html:quickModal.html, itin_mode:"quick", status:"Draft", created_at:new Date().toISOString(), flights:[], hotels:[], days:[], inclusions:[], exclusions:[], highlights:[], option2_hotels:[], option2_inclusions:[], option2_exclusions:[] };
           setItineraries(p => [newItin, ...p]);
           toast$("Itinerary saved!");
           setQuickModal(null);
@@ -11561,7 +11564,7 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
          <button onClick={emailQuick} style={{ padding:"9px 18px", border:"none", borderRadius:8, background:"#1A6B8A", color:"#fff", fontSize:13, cursor:"pointer", fontWeight:700 }}>✉ Email to Lead</button>
          <button onClick={() => {
           const lead = leads.find(l => l.id === quickModal.lead_id) || {};
-          const newItin = { id:`ITN${Date.now().toString().slice(-6)}`, lead_id:quickModal.lead_id||"", lead_name:lead.name||"", destination:lead.destination||"", title:`Quick — ${lead.destination||"Itinerary"} (${new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short"})})`, generated_html:quickModal.html, _quick_prompt:quickModal.text||"", status:"Draft", created_at:new Date().toISOString(), flights:[], hotels:[], days:[], inclusions:[], exclusions:[], highlights:[], option2_hotels:[], option2_inclusions:[], option2_exclusions:[] };
+          const newItin = { id:`ITN${Date.now().toString().slice(-6)}`, lead_id:quickModal.lead_id||"", lead_name:lead.name||"", destination:lead.destination||"", title:`Quick — ${lead.destination||"Itinerary"} (${new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short"})})`, generated_html:quickModal.html, itin_mode:"quick", status:"Draft", created_at:new Date().toISOString(), flights:[], hotels:[], days:[], inclusions:[], exclusions:[], highlights:[], option2_hotels:[], option2_inclusions:[], option2_exclusions:[] };
           setItineraries(p => [newItin, ...p]);
           toast$("Itinerary saved!");
           setQuickModal(null);
