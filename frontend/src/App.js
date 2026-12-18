@@ -4324,7 +4324,7 @@ function PageLeads({ leads, setLeads, users, currentUser, onPickMethod, onQuickI
  const fileRef = useRef();
  const callTimerRef = useRef(null);
  useEffect(() => {
-  fetch("/api/settings/telephony", { headers:{ Authorization:`Bearer ${localStorage.getItem("crm_token")}` } })
+  fetch("/api/settings/telephony")
    .then(r=>r.json()).then(d=>setTelephonyEnabled(!!(d?.exotel_account_sid && d?.default_agent_mobile))).catch(()=>{});
  }, []);
  const startCall = async (lead) => {
@@ -4332,7 +4332,7 @@ function PageLeads({ leads, setLeads, users, currentUser, onPickMethod, onQuickI
   setCallModal({ lead }); setCallStatus("calling"); setCallTimer(0);
   callTimerRef.current = setInterval(() => setCallTimer(t => t+1), 1000);
   try {
-   const r = await fetch("/api/call/initiate", { method:"POST", headers:{ "Content-Type":"application/json", Authorization:`Bearer ${localStorage.getItem("crm_token")}` }, body: JSON.stringify({ lead_id: lead.id, client_number: lead.phone, agent_name: currentUser?.name || "Agent" }) });
+   const r = await fetch("/api/call/initiate", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ lead_id: lead.id, client_number: lead.phone, agent_name: currentUser?.name || "Agent" }) });
    const d = await r.json();
    if (!r.ok) { clearInterval(callTimerRef.current); setCallStatus("failed"); toast$(d.error || "Call failed", true); return; }
    setCallStatus("connected");
@@ -4341,12 +4341,12 @@ function PageLeads({ leads, setLeads, users, currentUser, onPickMethod, onQuickI
  const endCall = () => { clearInterval(callTimerRef.current); setCallModal(null); setCallStatus(""); setCallTimer(0); };
  const fmtTimer = s => `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`;
  const openCallLogs = async (lead) => {
-  const r = await fetch(`/api/call-logs/${lead.id}`, { headers:{ Authorization:`Bearer ${localStorage.getItem("crm_token")}` } });
+  const r = await fetch(`/api/call-logs/${lead.id}`);
   const logs = await r.json();
   setCallLogsModal({ lead, logs: Array.isArray(logs) ? logs : [] });
  };
  const saveCallNote = async (logId, notes, lead) => {
-  await fetch(`/api/call-logs/${logId}`, { method:"PUT", headers:{ "Content-Type":"application/json", Authorization:`Bearer ${localStorage.getItem("crm_token")}` }, body: JSON.stringify({ notes }) });
+  await fetch(`/api/call-logs/${logId}`, { method:"PUT", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ notes }) });
   openCallLogs(lead);
  };
  const fld = k => e => setForm(p=>({...p,[k]:e.target.value}));
@@ -6353,12 +6353,12 @@ function TelephonySection({ toast$ }) {
  const [cfg, setCfg] = useState(DEFAULTS);
  const [saving, setSaving] = useState(false);
  useEffect(() => {
-  fetch("/api/settings/telephony", { headers:{ Authorization:`Bearer ${localStorage.getItem("crm_token")}` } })
+  fetch("/api/settings/telephony")
    .then(r=>r.json()).then(d=>{ if(d && typeof d==="object" && d.exotel_account_sid!==undefined) setCfg({...DEFAULTS,...d}); }).catch(()=>{});
  }, []);
  const save = async () => {
   setSaving(true);
-  const r = await fetch("/api/settings/telephony", { method:"PUT", headers:{ "Content-Type":"application/json", Authorization:`Bearer ${localStorage.getItem("crm_token")}` }, body: JSON.stringify(cfg) });
+  const r = await fetch("/api/settings/telephony", { method:"PUT", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(cfg) });
   setSaving(false);
   if (r.ok) toast$("Telephony settings saved"); else toast$("Save failed", true);
  };
