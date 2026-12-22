@@ -5,7 +5,7 @@ import { useState, useEffect, useRef } from "react";
 // token — fixes all bare fetch("/api/...") calls in settings/docs/email/etc.
 const _origFetch = window.fetch.bind(window);
 window.fetch = (url, opts = {}) => {
- if (typeof url === "string" && (url.startsWith("/api/") || url.includes(":3002/api/"))) {
+ if (typeof url === "string" && (url.startsWith("/api/") || url.includes(":5000/api/"))) {
   const token = localStorage.getItem("sfn_auth_token");
   if (token) {
    opts = { ...opts, headers: { "Authorization": `Bearer ${token}`, ...(opts.headers || {}) } };
@@ -15,7 +15,7 @@ window.fetch = (url, opts = {}) => {
 };
 
 // ─── BACKEND API BASE ─────────────────────────────────────────────────────────
-// React dev server proxies /api/* → http://localhost:3002 via setupProxy.js
+// React dev server proxies /api/* → http://localhost:5000
 const API = async (method, path, body, isForm = false) => {
  const token = localStorage.getItem("sfn_auth_token");
  const opts = { method, headers: { ...(isForm ? {} : { "Content-Type": "application/json" }), ...(token ? { "Authorization": `Bearer ${token}` } : {}) } };
@@ -23,7 +23,7 @@ const API = async (method, path, body, isForm = false) => {
  let res = await fetch(path, opts).catch(e => null);
  if (!res || res.status === 404) {
   try {
-   const alt = `${window.location.protocol}//${window.location.hostname}:3002${path}`;
+   const alt = `${window.location.protocol}//${window.location.hostname}:5000${path}`;
    res = await fetch(alt, opts);
   } catch (e) { /* fall through */ }
  }
@@ -619,6 +619,31 @@ const IS = { width:"100%",background:"#FFFFFF",border:"1px solid #D5E1EE",border
 const Inp = p => <input {...p} style={{...IS,...p.style}}/>;
 const Sel = ({children,...p}) => <select {...p} style={{...IS,...p.style}}>{children}</select>;
 const TA = p => <textarea {...p} style={{...IS,resize:"vertical",minHeight:75,...p.style}}/>;
+// Tag chip input — press Enter or comma to add; click × to remove
+function TagInput({ value=[], onChange, placeholder="" }) {
+ const [draft, setDraft] = useState("");
+ const commit = () => {
+  const tags = draft.split(",").map(s=>s.trim()).filter(Boolean);
+  if (tags.length) { onChange([...value, ...tags]); setDraft(""); }
+ };
+ return (
+  <div style={{...IS, display:"flex", flexWrap:"wrap", gap:5, minHeight:38, cursor:"text", padding:"5px 8px"}}
+       onClick={e=>e.currentTarget.querySelector("input")?.focus()}>
+   {value.map((t,i)=>(
+    <span key={i} style={{ display:"inline-flex", alignItems:"center", gap:3, background:"#E6ECF5", border:"1px solid #D5E1EE", borderRadius:5, padding:"2px 7px", fontSize:12, color:"#1A6B8A", whiteSpace:"nowrap" }}>
+     {t}
+     <button type="button" onClick={()=>onChange(value.filter((_,j)=>j!==i))}
+       style={{ background:"none", border:"none", cursor:"pointer", color:"#64748b", padding:"0 1px", fontSize:13, lineHeight:1 }}>×</button>
+    </span>
+   ))}
+   <input value={draft} placeholder={value.length?"":(placeholder||"Type and press Enter or ,")}
+    onChange={e=>setDraft(e.target.value)}
+    onKeyDown={e=>{ if(e.key==="Enter"||e.key===","){ e.preventDefault(); commit(); } if(e.key==="Backspace"&&!draft&&value.length) onChange(value.slice(0,-1)); }}
+    onBlur={commit}
+    style={{ border:"none", outline:"none", background:"transparent", fontSize:13, color:"#0F172A", minWidth:120, flex:1, padding:"2px 0" }}/>
+  </div>
+ );
+}
 
 // Dropdown with inline "+ Add new" capability.
 // onAddNew(val) — caller persists the new value to whatever store it uses.
@@ -899,6 +924,114 @@ async function uploadTempImg(dataUrl) {
   } catch { return ""; }
 }
 
+function genSimplePackageHTML(full, biz, profile) {
+  biz = biz||{}; profile = profile||{};
+  const s = full.simple_meta || {};
+  const co = { name: profile?.name||biz?.name||"Your Agency", phone1: profile?.phone1||"", phone2: profile?.phone2||"", phone: profile?.phone||profile?.phone1||biz?.phone||"", email: profile?.email||biz?.email||"", address: profile?.address||biz?.address||"", logo: profile?.logo||biz?.logo_url||"", website: profile?.website||"", instagram: profile?.instagram||"", whatsapp: profile?.whatsapp||"", emergency: biz?.emergency_contact||"" };
+  const currency = biz?.currency||"₹";
+  // Reconstruct options from full format (simpleToFull output)
+  const optsMeta = s.options_meta || [];
+  const mapHF = hotels => (hotels||[]).filter(h=>h.name).map(h => ({ name:h.name, city:h.destination||"", nights:h.nights||"", room_type:h.room_type||"", meals:h.meals||"" }));
+  const opts = [{ name: full.option1_title||"Option 1", hotels: mapHF(full.hotels), price: full.selling_price||0, price_display: full.price_display||"total", show_flight_extra: !!full.show_flight_extra, flight_price_extra: full.flight_price_extra||0, om: optsMeta[0]||{} }];
+  if (full.option2_enabled) opts.push({ name: full.option2_title||"Option 2", hotels: mapHF(full.option2_hotels), price: full.option2_price||0, price_display: "total", show_flight_extra: false, flight_price_extra: 0, om: optsMeta[1]||{} });
+  (full.extra_options||[]).forEach((o,i) => opts.push({ name: o.name||`Option ${i+3}`, hotels: mapHF(o.hotels), price: o.price||0, price_display: o.price_display||"total", show_flight_extra: false, flight_price_extra: 0, om: optsMeta[2+i]||{} }));
+  const days = full.days || [];
+  const flights = full.flights || [];
+  const inc = Array.isArray(full.inclusions) ? full.inclusions : (full.inclusions||"").split('\n').filter(Boolean);
+  const exc = Array.isArray(full.exclusions) ? full.exclusions : (full.exclusions||"").split('\n').filter(Boolean);
+  const es = s.extra_services || {};
+  const pd = biz?.payment_details || {};
+  const bp = (s.booking_policy||"").split('\n').filter(Boolean);
+  const cp = (s.cancellation_policy||"").split('\n').filter(Boolean);
+  const dur = (() => { if (!full.start_date||!full.end_date) return ""; const d1=new Date(full.start_date),d2=new Date(full.end_date); const n=Math.round((d2-d1)/86400000); return n>0?`${n}N/${n+1}D`:""; })();
+  const fmtDate = d => d ? new Date(d).toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"}) : "—";
+  const headerBg = biz?.brand_color || "#1A6B8A";
+  const optionHtml = opts.map((opt, oi) => {
+    const hotels = opt.hotels||[];
+    const ppa = opt.om?.price_per_adult || "";
+    const ppc = opt.om?.price_per_child || "";
+    const rooms = opt.om?.rooms || "";
+    return `<div style="margin-bottom:20px;border:1px solid #E5E7EB;border-radius:10px;overflow:hidden">
+      <div style="background:${headerBg}15;padding:10px 16px;border-bottom:1px solid #E5E7EB;display:flex;justify-content:space-between;align-items:center">
+        <div style="font-weight:700;color:${headerBg};font-size:14px">${opt.name||`Option ${oi+1}`}</div>
+        <div style="font-size:13px;color:#374151">${ppa?`${currency}${Number(ppa).toLocaleString("en-IN")} /adult`:""}${ppa&&ppc?" · ":""}${ppc?`${currency}${Number(ppc).toLocaleString("en-IN")} /child`:""}</div>
+      </div>
+      ${hotels.length?`<table style="width:100%;border-collapse:collapse;font-size:13px">
+        <tr style="background:#F9FAFB"><th style="padding:8px 12px;text-align:left;border-bottom:1px solid #E5E7EB;color:#6B7280;font-weight:600">Location</th><th style="padding:8px 12px;text-align:left;border-bottom:1px solid #E5E7EB;color:#6B7280;font-weight:600">Hotel</th><th style="padding:8px 12px;text-align:center;border-bottom:1px solid #E5E7EB;color:#6B7280;font-weight:600">Nights</th><th style="padding:8px 12px;text-align:center;border-bottom:1px solid #E5E7EB;color:#6B7280;font-weight:600">Room</th><th style="padding:8px 12px;text-align:center;border-bottom:1px solid #E5E7EB;color:#6B7280;font-weight:600">Meals</th></tr>
+        ${hotels.map(h=>`<tr><td style="padding:8px 12px;border-bottom:1px solid #F3F4F6;color:#374151">${h.city||""}</td><td style="padding:8px 12px;border-bottom:1px solid #F3F4F6;font-weight:500;color:#0F172A">${h.name}</td><td style="padding:8px 12px;border-bottom:1px solid #F3F4F6;text-align:center">${h.nights||"—"}</td><td style="padding:8px 12px;border-bottom:1px solid #F3F4F6;text-align:center">${h.room_type||"—"}</td><td style="padding:8px 12px;border-bottom:1px solid #F3F4F6;text-align:center">${h.meals||"—"}</td></tr>`).join("")}
+      </table>`:""}
+      <div style="padding:10px 16px;border-top:1px solid #F3F4F6">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#374151;margin-bottom:${opt.show_flight_extra?'6px':'0'}">
+          <span>Adults: <b>${full.pax||2}</b> · Kids: <b>${full.kids||0}</b>${rooms?` · Rooms: <b>${rooms}</b>`:""}</span>
+          <span>${opt.price_display==="per_person"
+            ? `Per Person: <b style="color:${headerBg};font-size:15px">${currency}${Number(opt.price).toLocaleString("en-IN")}</b>`
+            : opt.price_display==="both"
+              ? `Per Person: <b style="color:${headerBg}">${currency}${Number(opt.price).toLocaleString("en-IN")}</b>${ppa?` · Total: <b style="color:${headerBg}">${currency}${(Number(opt.price)*(full.pax||1)).toLocaleString("en-IN")}</b>`:"<b> (×pax)</b>"}`
+              : opt.price?`Total: <b style="color:${headerBg};font-size:15px">${currency}${Number(opt.price).toLocaleString("en-IN")}</b>`:""
+          }</span>
+        </div>
+        ${opt.show_flight_extra&&opt.flight_price_extra?`<div style="font-size:12px;color:#9CA3AF;text-align:right">+ Flight: <b style="color:#D97706">${currency}${Number(opt.flight_price_extra).toLocaleString("en-IN")}</b> <span style="font-size:11px">(not included in package)</span></div>`:""}
+      </div>
+    </div>`;
+  }).join("");
+  const daysHtml = days.map(d => {
+    // days from simpleToFull have activities as array of {title,...} objects
+    const acts = Array.isArray(d.activities) ? d.activities.map(a=>a.title||a).filter(Boolean) : (d.activities||"").split('\n').filter(Boolean);
+    return `<div style="margin-bottom:14px">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+      <div style="background:${headerBg};color:#fff;border-radius:6px;padding:3px 10px;font-size:12px;font-weight:700;white-space:nowrap">Day ${d.day}${d.date?` — ${fmtDate(d.date)}`:""}</div>
+      ${d.location||d.title?`<div style="font-weight:600;font-size:13px;color:#0F172A">${d.location||d.title}</div>`:""}
+    </div>
+    <ul style="margin:0;padding-left:20px;font-size:13px;color:#374151">
+      ${acts.map(a=>`<li style="margin-bottom:3px">${a}</li>`).join("")}
+    </ul>
+  </div>`;
+  }).join("");
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${full.title||full.destination||"Package"}</title>
+  <style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;color:#1f2937;background:#fff}
+  @media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head>
+  <body style="max-width:860px;margin:0 auto;padding:24px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;padding-bottom:16px;border-bottom:3px solid ${headerBg}">
+      ${co.logo?`<img src="${co.logo}" style="height:50px;object-fit:contain" alt="logo"/>`:`<div style="font-size:20px;font-weight:700;color:${headerBg}">${co.name}</div>`}
+      <div style="text-align:right;font-size:12px;color:#6B7280">
+        ${co.phone?`<div>${co.phone}</div>`:""}${co.email?`<div>${co.email}</div>`:""}${co.address?`<div>${co.address}</div>`:""}
+      </div>
+    </div>
+    <div style="text-align:center;margin-bottom:20px">
+      <div style="font-size:22px;font-weight:800;color:${headerBg}">${full.title||full.destination||"Package"}</div>
+      <div style="font-size:14px;color:#6B7280;margin-top:4px">${[s.category,dur,s.package_code?`Code: ${s.package_code}`:""].filter(Boolean).join(" · ")}</div>
+    </div>
+    ${s.description?`<div style="background:#F8FAFC;border-left:4px solid ${headerBg};border-radius:0 8px 8px 0;padding:14px 16px;margin-bottom:20px;font-size:13px;color:#374151;line-height:1.6">${s.description.replace(/\n/g,"<br>")}</div>`:""}
+    ${optionHtml}
+    ${flights.length?`<div style="margin-bottom:20px"><div style="font-size:15px;font-weight:700;color:${headerBg};margin-bottom:10px;padding-bottom:6px;border-bottom:2px solid ${headerBg}20">✈ Flight Details</div><table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="background:#F9FAFB"><th style="padding:8px 12px;text-align:left;border-bottom:1px solid #E5E7EB;color:#6B7280;font-weight:600">Route</th><th style="padding:8px 12px;text-align:left;border-bottom:1px solid #E5E7EB;color:#6B7280;font-weight:600">Airline</th><th style="padding:8px 12px;text-align:left;border-bottom:1px solid #E5E7EB;color:#6B7280;font-weight:600">Flight No.</th><th style="padding:8px 12px;text-align:center;border-bottom:1px solid #E5E7EB;color:#6B7280;font-weight:600">Date</th><th style="padding:8px 12px;text-align:center;border-bottom:1px solid #E5E7EB;color:#6B7280;font-weight:600">Class</th></tr>${flights.map(f=>`<tr><td style="padding:8px 12px;border-bottom:1px solid #F3F4F6;font-weight:500">${[f.from,f.to].filter(Boolean).join(" → ")}</td><td style="padding:8px 12px;border-bottom:1px solid #F3F4F6">${f.airline||"—"}</td><td style="padding:8px 12px;border-bottom:1px solid #F3F4F6">${f.flight_no||"—"}</td><td style="padding:8px 12px;border-bottom:1px solid #F3F4F6;text-align:center">${f.date?fmtDate(f.date):"—"}</td><td style="padding:8px 12px;border-bottom:1px solid #F3F4F6;text-align:center">${f.class||"Economy"}</td></tr>`).join("")}</table></div>`:""}
+    ${days.length?`<div style="margin-bottom:20px"><div style="font-size:15px;font-weight:700;color:${headerBg};margin-bottom:12px;padding-bottom:6px;border-bottom:2px solid ${headerBg}20">Day-wise Itinerary</div>${daysHtml}</div>`:""}
+    ${(inc.length||exc.length)?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px">
+      ${inc.length?`<div><div style="font-size:14px;font-weight:700;color:#15803D;margin-bottom:8px">✓ Inclusions</div><ul style="font-size:13px;color:#374151;padding-left:18px">${inc.map(i=>`<li style="margin-bottom:3px">${i}</li>`).join("")}</ul></div>`:""}
+      ${exc.length?`<div><div style="font-size:14px;font-weight:700;color:#B91C1C;margin-bottom:8px">✗ Exclusions</div><ul style="font-size:13px;color:#374151;padding-left:18px">${exc.map(i=>`<li style="margin-bottom:3px">${i}</li>`).join("")}</ul></div>`:""}
+    </div>`:""}
+    ${(es.meal||es.hotel||es.transport||es.sightseeing)?`<div style="margin-bottom:20px"><div style="font-size:14px;font-weight:700;color:#374151;margin-bottom:10px">Extra Services</div>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;text-align:center">
+        <tr style="background:#F9FAFB"><th style="padding:8px;border:1px solid #E5E7EB">Meal</th><th style="padding:8px;border:1px solid #E5E7EB">Hotel</th><th style="padding:8px;border:1px solid #E5E7EB">Transport</th><th style="padding:8px;border:1px solid #E5E7EB">Sightseeing</th></tr>
+        <tr><td style="padding:8px;border:1px solid #E5E7EB;font-weight:700;color:${es.meal?"#15803D":"#B91C1C"}">${es.meal?"YES":"NO"}</td><td style="padding:8px;border:1px solid #E5E7EB;font-weight:700;color:${es.hotel?"#15803D":"#B91C1C"}">${es.hotel?"YES":"NO"}</td><td style="padding:8px;border:1px solid #E5E7EB;font-weight:700;color:${es.transport?"#15803D":"#B91C1C"}">${es.transport?"YES":"NO"}</td><td style="padding:8px;border:1px solid #E5E7EB;font-weight:700;color:${es.sightseeing?"#15803D":"#B91C1C"}">${es.sightseeing?"YES":"NO"}</td></tr>
+      </table></div>`:""}
+    ${bp.length?`<div style="margin-bottom:16px"><div style="font-size:14px;font-weight:700;color:#374151;margin-bottom:8px">Booking & Payment Policy</div><ul style="font-size:13px;color:#374151;padding-left:18px">${bp.map(l=>`<li style="margin-bottom:3px">${l}</li>`).join("")}</ul></div>`:""}
+    ${cp.length?`<div style="margin-bottom:16px"><div style="font-size:14px;font-weight:700;color:#374151;margin-bottom:8px">Cancellation Policy</div><ul style="font-size:13px;color:#374151;padding-left:18px">${cp.map(l=>`<li style="margin-bottom:3px">${l}</li>`).join("")}</ul></div>`:""}
+    ${full.notes?`<div style="font-size:12px;color:#9CA3AF;margin-top:12px;padding-top:12px;border-top:1px solid #F3F4F6">${full.notes.replace(/\n/g,"<br>")}</div>`:""}
+    ${pd.account_number?`<div style="margin:18px 0;padding:14px 16px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px"><div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#1D4ED8;margin-bottom:10px">🏦 Payment / Bank Transfer Details</div><table style="width:100%;border-collapse:collapse;font-size:12px">${pd.account_name?`<tr><td style="padding:4px 0;color:#64748B;width:44%;vertical-align:top">Account Name</td><td style="padding:4px 0;font-weight:700;color:#0F172A">${pd.account_name}</td></tr>`:""} ${pd.bank_name?`<tr><td style="padding:4px 0;color:#64748B">Bank Name</td><td style="padding:4px 0;font-weight:600;color:#0F172A">${pd.bank_name}</td></tr>`:""} ${pd.branch?`<tr><td style="padding:4px 0;color:#64748B">Branch</td><td style="padding:4px 0;font-size:11px;color:#374151">${pd.branch}</td></tr>`:""} ${pd.account_number?`<tr><td style="padding:4px 0;color:#64748B">Account Number</td><td style="padding:4px 0;font-weight:800;color:#1D4ED8;font-size:14px;letter-spacing:2px">${pd.account_number}</td></tr>`:""} ${pd.ifsc?`<tr><td style="padding:4px 0;color:#64748B">IFSC Code</td><td style="padding:4px 0;font-weight:700;color:#0F172A;letter-spacing:1px">${pd.ifsc}</td></tr>`:""}</table></div>`:""}
+    <div style="margin-top:28px;padding:14px 20px;background:#F1F5F9;border-top:2px solid ${headerBg}22;border-radius:0 0 8px 8px;display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap">
+      ${co.logo?`<img src="${co.logo}" alt="logo" style="height:36px;object-fit:contain;flex-shrink:0"/>`:""}
+      <div style="font-size:11px;color:#475569;line-height:1.8">
+        <div style="font-weight:700;font-size:12px;color:#0F172A">${co.name}</div>
+        ${(co.phone1||co.phone)?`<div>📞 ${co.phone1||co.phone}${co.phone2?" | "+co.phone2:""}</div>`:""}
+        ${co.email?`<div>✉ ${co.email}</div>`:""}
+        ${co.address?`<div>📍 ${co.address}</div>`:""}
+        ${co.emergency?`<div>Emergency: ${co.emergency}</div>`:""}
+        ${[co.website&&"🌐 "+co.website, co.instagram&&"📷 "+co.instagram, co.whatsapp&&"💬 "+co.whatsapp].filter(Boolean).join(" &nbsp;·&nbsp; ")||""}
+      </div>
+    </div>
+  </body></html>`;
+}
+
 function genItinHTML(it, template, biz, profile) {
   template = template||"Classic"; biz = biz||{}; profile = profile||{};
   const co = {
@@ -1071,9 +1204,11 @@ function LoginPage({ onLogin }) {
  const apiPost = async (endpoint, body) => {
   let res = await fetch(endpoint, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) });
   if (!res.ok && (res.status === 0 || res.status === 404)) {
-   res = await fetch(`${window.location.protocol}//${window.location.hostname}:3002${endpoint}`, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) });
+   res = await fetch(`${window.location.protocol}//${window.location.hostname}:5000${endpoint}`, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) });
   }
-  const data = await res.json();
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error("Server error — please restart the backend and try again"); }
   if (!res.ok) throw new Error(data.error || "Request failed");
   return data;
  };
@@ -1339,7 +1474,7 @@ const [mediaData, , refreshMedia]       = useRefData(K("media_data"), "/api/medi
   } catch (err) {
    console.error(err);
    const msg = err.message?.includes("NO_RESPONSE")
-    ? "Backend not reachable. Make sure the server is running on port 3002."
+    ? "Backend not reachable. Make sure the server is running on port 5000."
     : err.message || "Import failed";
    setUploadStatus({ label: msg, done: true, err: true });
    setTimeout(() => setUploadStatus(null), 5000);
@@ -2036,6 +2171,7 @@ Return JSON only — no markdown:
  { id:"email",      label:"Email",              icon:"email",      perm:"leads" },
  { id:"vendor_req", label:"Vendor Requests",    icon:"vendor_req", adminOnly:true },
  { id:"chat",       label:"AI Chat",            icon:"chat",       perm:"chat" },
+ { id:"website",    label:"Website",           icon:"whitelabel", perm:"settings" },
  { id:"settings",   label:"Settings",          icon:"settings",   perm:"settings" },
  ].filter(n => (!n.perm || hasPermission(n.perm)) && (!n.adminOnly || isAdmin))
   .filter(n => !activePortal || !brand.modules || n.id === "dashboard" || brand.modules.includes(n.id));
@@ -2173,7 +2309,8 @@ Return JSON only — no markdown:
     } catch { emailCover = ""; }
    }
    const emailDoc = { ...itin, cover_image_url:emailCover, hotels:(itin.hotels||[]).map(h=>({...h,image_url:stripData(h.image_url)})), option2_hotels:(itin.option2_hotels||[]).map(h=>({...h,image_url:stripData(h.image_url)})), days:(itin.days||[]).map(d=>({...d,image_url:stripData(d.image_url)})) };
-   setEmailDocModal({ to:lead?.email||"", leadName:lead?.name||itin.lead_name||"", subject:`Your Itinerary — ${itin.destination||itin.title||"Your Trip"} | ${companyProfile?.name||"Safarnaama"}`, html:genItinHTML(emailDoc, tpl||"Classic", bizSettings, companyProfile) });
+   const emailHtml = itin.itin_mode==="simple" ? genSimplePackageHTML(emailDoc, bizSettings, companyProfile) : genItinHTML(emailDoc, tpl||"Classic", bizSettings, companyProfile);
+   setEmailDocModal({ to:lead?.email||"", leadName:lead?.name||itin.lead_name||"", subject:`Your Itinerary — ${itin.destination||itin.title||"Your Trip"} | ${companyProfile?.name||"Safarnaama"}`, html:emailHtml });
   }}
   onWhatsAppItin={(itin) => {
    const lead = leads.find(l => l.id === itin.lead_id);
@@ -2193,6 +2330,7 @@ Return JSON only — no markdown:
  {page==="email" && <PageEmail leads={leads} toast$={toast$}/>}
  {page==="vendor_req" && isAdmin && <PageVendorRequests leads={leads} vendors={vendors} toast$={toast$}/>}
  {page==="chat" && <PageChat leads={leads} setLeads={setLeads} quotes={quotes} setQuotes={setQuotes} invoices={invoices} addNotif={addNotif} toast$={toast$} setPage={setPage} onInvoice={doInvoice}/>}
+ {page==="website" && <PageWebsite leads={leads} users={users} toast$={toast$}/>}
  {page==="settings" && <PageSettings markup={markup} setMarkup={setMarkup} bizSettings={bizSettings} setBizSettings={setBizSettings} toast$={toast$} themeMode={themeMode} setThemeMode={setThemeMode} companyProfile={companyProfile} setCompanyProfile={setCompanyProfile}/>}
  </div>
  </div>
@@ -2713,14 +2851,14 @@ Return JSON only — no markdown:
         <F label="Duration"><Inp value={modal.data.duration||""} onChange={e=>updV("duration",e.target.value)} placeholder="5 Nights / 6 Days"/></F>
        </div>
        <F label="Activities (optional)" style={{ marginBottom:8 }}><Inp value={modal.data.activities||""} onChange={e=>updV("activities",e.target.value)} placeholder="Desert Safari, City Tour, Snorkeling…"/></F>
-       <F label="Exclusions (comma-separated)" style={{ marginBottom:8 }}><Inp value={(modal.data.exclusions||[]).join(", ")} onChange={e=>updV("exclusions", e.target.value.split(",").map(s=>s.trim()).filter(Boolean))} placeholder="Airfare, Visa fees, Personal expenses…"/></F>
+       <F label="Exclusions" style={{ marginBottom:8 }}><TagInput value={modal.data.exclusions||[]} onChange={v=>updV("exclusions",v)} placeholder="Airfare, Visa fees, Personal expenses…"/></F>
       </>}
      </>
     );
    })()}
    {/* Common bottom fields */}
-   <F label="Inclusions (comma-separated)">
-    <Inp value={(modal.data.inclusions||[]).join(", ")} onChange={e=>updV("inclusions", e.target.value.split(",").map(s=>s.trim()).filter(Boolean))} placeholder="Breakfast, Airport Transfer, City Tour…"/>
+   <F label="Inclusions">
+    <TagInput value={modal.data.inclusions||[]} onChange={v=>updV("inclusions",v)} placeholder="Breakfast, Airport Transfer, City Tour…"/>
    </F>
    <F label="Special Notes" style={{ marginTop:8 }}>
     <TA value={modal.data.special_notes||""} onChange={e=>updV("special_notes",e.target.value)} style={{ minHeight:60 }} placeholder="Any special arrangements, dietary needs…"/>
@@ -2987,7 +3125,7 @@ Leave a field as empty string if not found. Only include array items that have a
   if (docType==="invoice") html = genInvoiceHTML(doc, template, bizSettings);
   else if (docType==="voucher") html = genVoucherHTML(doc, template, bizSettings);
   else if (docType==="quote") html = genQuoteHTML(doc, template, bizSettings);
-  else if (docType==="itinerary") html = doc.generated_html || genItinHTML(doc, template, bizSettings, companyProfile);
+  else if (docType==="itinerary") html = doc.generated_html || (doc.itin_mode==="simple" ? genSimplePackageHTML(doc, bizSettings, companyProfile) : genItinHTML(doc, template, bizSettings, companyProfile));
   const print = async () => {
    // Inline the cover image as a data URI so Chrome's blob-URL print renderer doesn't drop it
    let printDoc = doc;
@@ -3009,7 +3147,7 @@ Leave a field as empty string if not found. Only include array items that have a
     } catch { /* keep original if fetch fails */ }
    }
    const printHtml = docType === "itinerary"
-    ? (printDoc.generated_html || genItinHTML(printDoc, template, bizSettings, companyProfile))
+    ? (printDoc.generated_html || (printDoc.itin_mode==="simple" ? genSimplePackageHTML(printDoc, bizSettings, companyProfile) : genItinHTML(printDoc, template, bizSettings, companyProfile)))
     : html;
    // Add a self-contained script that waits for all images to be decoded before printing
    const printScript = `<script>(function(){var t=Date.now();function go(){var ok=[].slice.call(document.querySelectorAll('img')).every(function(i){return i.complete;});if(ok||Date.now()-t>10000){window.print();}else{setTimeout(go,120);}}if(document.readyState==='complete'){setTimeout(go,200);}else{window.addEventListener('load',function(){setTimeout(go,200);});}}());<\/script>`;
@@ -3041,7 +3179,7 @@ Leave a field as empty string if not found. Only include array items that have a
     to: lead?.email || "",
     leadName: lead?.name || doc.lead_name || "",
     subject: `Your Itinerary — ${doc.destination||doc.title||"Your Trip"} | ${companyProfile?.name||bizSettings?.from_name||"Safarnaama"}`,
-    html: genItinHTML(emailDoc, template, bizSettings, companyProfile),
+    html: doc.itin_mode==="simple" ? genSimplePackageHTML(emailDoc, bizSettings, companyProfile) : genItinHTML(emailDoc, template, bizSettings, companyProfile),
    });
   };
   const openWaModal = () => {
@@ -3052,9 +3190,10 @@ Leave a field as empty string if not found. Only include array items that have a
    <div>
     <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:14 }}>
      <div style={{ display:"flex", gap:8 }}>
-      {!doc.generated_html && templates.map(t => (
+      {!doc.generated_html && doc.itin_mode!=="simple" && templates.map(t => (
        <button key={t} onClick={()=>setTpl(t)} style={{ padding:"6px 16px", borderRadius:20, border:"none", cursor:"pointer", fontSize:13, fontWeight:600, background:t===template?"#1A6B8A":"#f0f4f8", color:t===template?"#fff":"#374151", transition:"all .15s" }}>{t}</button>
       ))}
+      {doc.itin_mode==="simple" && !doc.generated_html && <span style={{ fontSize:12, color:"#15803D", fontWeight:700, background:"#DCFCE7", padding:"5px 12px", borderRadius:20 }}>📋 Simple Format</span>}
       {doc.generated_html && <span style={{ fontSize:12, color:"#4338CA", fontWeight:700, background:"#EEF2FF", padding:"5px 12px", borderRadius:20 }}>⚡ Quick Build</span>}
      </div>
      <div style={{ display:"flex", gap:8 }}>
@@ -4219,6 +4358,20 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
   setDeleting(null);
  };
 
+ const togglePortal = async (doc) => {
+  const next = !doc.portal_visible;
+  try {
+   const r = await fetch(`/api/leads/documents/${doc.id}/portal-visible`, {
+    method:"PATCH", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({ portal_visible: next })
+   });
+   if (r.ok) {
+    setDocs(p => p.map(x => x.id === doc.id ? { ...x, portal_visible: next } : x));
+    toast$(next ? "Shared with customer portal ✓" : "Removed from customer portal");
+   } else toast$("Failed to update visibility", true);
+  } catch { toast$("Failed to update visibility", true); }
+ };
+
  const inp = { width:"100%", background:"#F8FAFC", border:"1px solid #D5E1EE", borderRadius:8, padding:"9px 13px", color:"#0F172A", fontSize:13, outline:"none", boxSizing:"border-box", fontFamily:"inherit" };
  const lbl = { display:"block", color:"#64748B", fontSize:11, fontWeight:700, textTransform:"uppercase", letterSpacing:1, marginBottom:5 };
 
@@ -4281,7 +4434,11 @@ function LeadDocsModal({ lead, onClose, toast$ }) {
           {doc.notes && <span style={{ color:"#64748B" }}>· {doc.notes}</span>}
          </div>
         </div>
-        <div style={{ display:"flex", gap:6, flexShrink:0 }}>
+        <div style={{ display:"flex", gap:6, flexShrink:0, alignItems:"center" }}>
+         <button onClick={()=>togglePortal(doc)} title={doc.portal_visible?"Remove from portal":"Share with customer portal"}
+          style={{ background: doc.portal_visible ? "#0D2030" : "#F1F5F9", border: "1px solid " + (doc.portal_visible ? "#0D2030" : "#CBD5E1"), borderRadius:6, padding:"4px 9px", fontSize:11, fontWeight:600, color: doc.portal_visible ? "#fff" : "#64748B", cursor:"pointer", whiteSpace:"nowrap" }}>
+          {doc.portal_visible ? "🌐 Shared" : "Share"}
+         </button>
          <Btn v="secondary" s={{ fontSize:11, padding:"4px 10px" }} onClick={()=>download(doc)}>⬇ View</Btn>
          <Btn v="ghost" s={{ fontSize:11, padding:"4px 8px", color:"#EF4444" }} onClick={()=>del(doc)} disabled={deleting===doc.id}>{deleting===doc.id?"…":"✕"}</Btn>
         </div>
@@ -5020,16 +5177,25 @@ function PageVouchers({ vouchers, setVouchers, leads, onGenerate, onEdit, onPrev
    </div>
   </div>
   <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:7, fontSize:12, marginBottom:10 }}>
-   {(v.voucher_type==="Flight"
-     ? [["Guest",v.client_name],["Airline",v.airline],["Flight",v.flight_no],["PNR",v.pnr],["Route",v.from&&v.to?`${v.from}→${v.to}`:""],["Date",v.travel_date]]
-     : v.voucher_type==="Transfer"
-     ? [["Guest",v.client_name],["Vehicle",v.vehicle_type],["From",v.pickup_from||v.from],["To",v.drop_to||v.to],["Date",v.travel_date],["Driver",v.driver_name]]
-     : v.voucher_type==="Activity"
-     ? [["Guest",v.client_name],["Activity",v.activity_name],["Destination",v.destination],["Date",v.travel_date],["Time",v.activity_time],["Operator",v.operator]]
-     : v.voucher_type==="Package"
-     ? [["Guest",v.client_name],["Destination",v.destination],["Travel Date",v.travel_date],["Return Date",v.return_date],["Duration",v.duration],["Hotel",v.hotel]]
-     : [["Guest",v.client_name],["Destination",v.destination],["Check-In",v.travel_date],["Check-Out",v.return_date],["Hotel",v.hotel],["Room",v.room_type]]
-   ).map(([k,val])=>(
+   {(()=>{
+    // CRM stores details inside JSONB arrays — fall back gracefully
+    const hs0 = Array.isArray(v.hotel_stays)&&v.hotel_stays.length ? v.hotel_stays[0] : {};
+    const f0  = Array.isArray(v.flights)&&v.flights.length ? v.flights[0] : {};
+    const t0  = Array.isArray(v.transfers)&&v.transfers.length ? v.transfers[0] : {};
+    const hotelName = v.hotel||hs0.hotel;
+    const checkIn   = hs0.check_in||v.check_in||v.travel_date;
+    const checkOut  = hs0.check_out||v.check_out||v.return_date;
+    const roomType  = hs0.room_type||v.room_type;
+    if (v.voucher_type==="Flight")
+      return [["Guest",v.client_name],["Airline",f0.airline||v.airline],["Flight",f0.flight_no||v.flight_no],["PNR",f0.pnr||v.pnr],["Route",(f0.from||v.from)&&(f0.to||v.to)?`${f0.from||v.from}→${f0.to||v.to}`:""],["Date",f0.date||v.travel_date]];
+    if (v.voucher_type==="Transfer")
+      return [["Guest",v.client_name],["Vehicle",t0.vehicle_type||v.vehicle_type],["From",t0.pickup_from||v.pickup_from||v.from],["To",t0.drop_to||v.drop_to||v.to],["Date",t0.date||v.travel_date],["Driver",t0.driver_name||v.driver_name]];
+    if (v.voucher_type==="Activity")
+      return [["Guest",v.client_name],["Activity",v.activity_name],["Destination",v.destination],["Date",v.travel_date],["Time",v.activity_time],["Operator",v.operator]];
+    if (v.voucher_type==="Package")
+      return [["Guest",v.client_name],["Destination",v.destination],["Travel Date",v.travel_date],["Return Date",v.return_date],["Duration",v.duration],["Hotel",hotelName]];
+    return [["Guest",v.client_name],["Destination",v.destination],["Check-In",checkIn],["Check-Out",checkOut],["Hotel",hotelName],["Room",roomType]];
+   })().map(([k,val])=>(
     <div key={k}><span style={{ color:"#475569" }}>{k}: </span><span style={{ color:"#0F172A" }}>{val||"—"}</span></div>
    ))}
   </div>
@@ -8476,10 +8642,14 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
  const [saveMode, setSaveMode] = useState("update");
  const [quickModal, setQuickModal] = useState(null);
  const [newItinModal, setNewItinModal] = useState(false);
- const EMPTY_SIMPLE_OPT = () => ({ name:"Option 1", hotels:[{ name:"", city:"", nights:"", room_type:"", meals:"" }], price:"", price_display:"total", show_flight_extra:false, flight_price_extra:"" });
- const EMPTY_SIMPLE = { id:"", title:"", destination:"", start_date:"", end_date:"", pax:2, kids:0, lead_id:"", lead_name:"", options:[EMPTY_SIMPLE_OPT()], days:[], inclusions:"", exclusions:"", notes:"", status:"Draft" };
+ const EMPTY_SIMPLE_OPT = () => ({ name:"Option 1", hotels:[{ name:"", city:"", nights:"", room_type:"", meals:"" }], price:"", price_display:"total", show_flight_extra:false, flight_price_extra:"", price_per_adult:"", price_per_child:"", rooms:"1" });
+ const EMPTY_FLIGHT = () => ({ from:"", to:"", airline:"", flight_no:"", date:"", class:"Economy" });
+ const DEFAULT_BOOKING_POLICY = `All bookings require 50% advance payment for confirmation.\nOnce booking is confirmed, vouchers will be issued with trip details.\nFull payment required before departure.\nFor cash deposits, PAN card is required.`;
+ const DEFAULT_CANCEL_POLICY  = `0–10 days before check-in: 100% cancellation charges.\n11–20 days before check-in: 70% cancellation charges.\n21–30 days before check-in: 30% cancellation charges.\nNo refund for unused nights or early checkouts.\nMid-tour cancellations are non-refundable.`;
+ const EMPTY_SIMPLE = { id:"", title:"", destination:"", start_date:"", end_date:"", pax:2, kids:0, lead_id:"", lead_name:"", options:[EMPTY_SIMPLE_OPT()], flights:[], days:[], inclusions:"", exclusions:"", notes:"", status:"Draft", package_code:"", category:"Domestic", description:"", extra_services:{ meal:true, hotel:true, transport:true, sightseeing:true }, booking_policy:"", cancellation_policy:"" };
  const [simpleData, setSimpleData] = useState(EMPTY_SIMPLE);
  const updS = (f, v) => setSimpleData(p => ({ ...p, [f]: v }));
+ const updSimpleFlight = (fi, field, val) => setSimpleData(p => { const fl=[...(p.flights||[])]; fl[fi]={...fl[fi],[field]:val}; return {...p,flights:fl}; });
  const simpleToFull = (s) => {
   // Support both old format (hotels/selling_price) and new format (options array)
   const opts = s.options && s.options.length > 0
@@ -8514,7 +8684,7 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
     price: Number(o.price)||0,
     price_display: o.price_display || "total",
    })),
-   days: (s.days||[]).map(d => ({ day:d.day, date:d.date||"", title:d.location||`Day ${d.day}`, location:d.location||"", image_url:"", hotel:opt1.hotels?.[0]?.name||"", activities: d.activities.split('\n').map(l=>l.trim()).filter(Boolean).map((l,ai)=>({ id:`A${ai}`, type:"sightseeing", title:l, desc:"", time:"", cost:0 })) })),
+   days: (s.days||[]).map(d => ({ day:d.day, date:d.date||"", title:d.location||`Day ${d.day}`, location:d.location||"", image_url:"", hotel:opt1.hotels?.[0]?.name||"", activities: (typeof d.activities==="string"?d.activities:"").split('\n').map(l=>l.trim()).filter(Boolean).map((l,ai)=>({ id:`A${ai}`, type:"sightseeing", title:l, desc:"", time:"", cost:0 })) })),
    inclusions: sharedInclusions,
    exclusions: sharedExclusions,
    selling_price: Number(opt1.price)||0,
@@ -8524,9 +8694,20 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
    show_flight_extra: !!opt1.show_flight_extra,
    flight_price_extra: Number(opt1.flight_price_extra)||0,
    notes: s.notes||"",
+   flights: (s.flights||[]).map(f=>({...f})),
+   // Persist all simple-mode-specific fields so they survive the round-trip
+   simple_meta: {
+    package_code: s.package_code||"", category: s.category||"Domestic",
+    description: s.description||"",
+    extra_services: s.extra_services||{ meal:true, hotel:true, transport:true, sightseeing:true },
+    booking_policy: s.booking_policy||"", cancellation_policy: s.cancellation_policy||"",
+    options_meta: (s.options||[]).map(o => ({ price_per_adult:o.price_per_adult||"", price_per_child:o.price_per_child||"", rooms:o.rooms||"1" })),
+   },
   };
  };
  const fullToSimple = (full) => {
+  const meta = full.simple_meta || {};
+  const optsMeta = meta.options_meta || [];
   const mapH = hotels => (hotels||[]).length > 0
    ? (hotels||[]).map(h => ({ name:h.name||"", city:h.destination||"", nights:String(h.nights||""), room_type:h.room_type||"", meals:h.meals||"" }))
    : [{ name:"", city:"", nights:"", room_type:"", meals:"" }];
@@ -8537,6 +8718,9 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
    price_display: full.price_display || "total",
    show_flight_extra: !!full.show_flight_extra,
    flight_price_extra: String(full.flight_price_extra||""),
+   price_per_adult: optsMeta[0]?.price_per_adult || "",
+   price_per_child: optsMeta[0]?.price_per_child || "",
+   rooms: optsMeta[0]?.rooms || "1",
   }];
   if (full.option2_enabled) {
    opts.push({
@@ -8546,15 +8730,21 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
     price_display: "total",
     show_flight_extra: false,
     flight_price_extra: "",
+    price_per_adult: optsMeta[1]?.price_per_adult || "",
+    price_per_child: optsMeta[1]?.price_per_child || "",
+    rooms: optsMeta[1]?.rooms || "1",
    });
   }
-  (full.extra_options||[]).forEach(o => opts.push({
+  (full.extra_options||[]).forEach((o, ei) => opts.push({
    name: o.name || "Option",
    hotels: mapH(o.hotels),
    price: String(o.price||""),
    price_display: o.price_display || "total",
    show_flight_extra: false,
    flight_price_extra: "",
+   price_per_adult: optsMeta[2+ei]?.price_per_adult || "",
+   price_per_child: optsMeta[2+ei]?.price_per_child || "",
+   rooms: optsMeta[2+ei]?.rooms || "1",
   }));
   return {
    ...EMPTY_SIMPLE,
@@ -8569,11 +8759,22 @@ function PageItinerary({ leads, itineraries, setItineraries, initData, setInitDa
    lead_name: full.lead_name || "",
    created_at: full.created_at || "",
    status: full.status || "Draft",
+   package_code: meta.package_code || "",
+   category: meta.category || "Domestic",
+   description: meta.description || "",
+   extra_services: meta.extra_services || { meal:true, hotel:true, transport:true, sightseeing:true },
+   booking_policy: meta.booking_policy || "",
+   cancellation_policy: meta.cancellation_policy || "",
    options: opts,
-   days: (full.days||[]).map(d => ({ day:d.day, date:d.date||"", location:d.location||d.title||"", activities:(d.activities||[]).map(a=>a.title||"").filter(Boolean).join('\n') })),
-   inclusions: (full.inclusions||[]).join('\n'),
-   exclusions: (full.exclusions||[]).join('\n'),
+   days: (full.days||[]).map(d => {
+    const acts = d.activities;
+    const actsStr = typeof acts === "string" ? acts : Array.isArray(acts) ? acts.map(a=>(typeof a==="string"?a:a.title)||"").filter(Boolean).join('\n') : "";
+    return { day:d.day, date:d.date||"", location:d.location||d.title||"", activities:actsStr };
+   }),
+   inclusions: Array.isArray(full.inclusions) ? full.inclusions.join('\n') : (typeof full.inclusions==="string" ? full.inclusions : ""),
+   exclusions: Array.isArray(full.exclusions) ? full.exclusions.join('\n') : (typeof full.exclusions==="string" ? full.exclusions : ""),
    notes: full.notes||"",
+   flights: Array.isArray(full.flights) ? full.flights.map(f=>({ from:f.from||"", to:f.to||"", airline:f.airline||"", flight_no:f.flight_no||"", date:f.date||"", class:f.class||"Economy" })) : [],
   };
  };
  const saveSimpleItin = () => {
@@ -9223,7 +9424,7 @@ Rules:
                {onPreview && <button title="Preview itinerary" onClick={()=>onPreview("itinerary",it)} style={{ background:"none", border:"1px solid #e2e8f0", cursor:"pointer", padding:"5px 8px", borderRadius:6, color:"#64748b", display:"flex", alignItems:"center", gap:4, fontSize:11 }}><svg viewBox="0 0 24 24" width={14} height={14} fill="currentColor"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>Preview</button>}
                <Btn v="primary" s={{ flex:1 }} icon="edit" onClick={() => {
                 if (it.itin_mode === "simple") {
-                 setSimpleData(fullToSimple(it));
+                 try { setSimpleData(fullToSimple(it)); } catch(e) { console.error("fullToSimple error:", e); setSimpleData({...EMPTY_SIMPLE, id:it.id||"", title:it.title||"", destination:it.destination||""}); }
                  setView("simple");
                  return;
                 }
@@ -9394,14 +9595,19 @@ body{font-family:Arial,Helvetica,sans-serif;background:#fff;color:#111;font-size
 </style></head><body>
 <div class="doc-wrap">
 <div class="doc-header">
- <div><div class="co-name">${co}</div><div class="co-sub">${companyProfile?.address||""}</div><div class="co-sub">${companyProfile?.phone1||""} ${companyProfile?.phone2?"| "+companyProfile.phone2:""}</div></div>
+ <div>${companyProfile?.logo?`<img src="${companyProfile.logo}" style="height:44px;object-fit:contain;margin-bottom:6px;display:block" alt="logo"/>`:""}<div class="co-name">${co}</div><div class="co-sub">${companyProfile?.address||""}</div><div class="co-sub">${companyProfile?.phone1||""}${companyProfile?.phone2?" | "+companyProfile.phone2:""}</div>${companyProfile?.email?`<div class="co-sub">${companyProfile.email}</div>`:""}</div>
  <div class="cust-box"><div class="pay-label">Prepared for</div><div class="cust-name">${lead.name||"Guest"}</div><div>${lead.destination||""}</div><div>${lead.travel_date||""}${lead.end_date?" → "+lead.end_date:""}</div><div>${pax}</div></div>
 </div>
 <div class="doc-body">
 ${cleanContent}
 ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Details</h3><div class="pay-grid">${pd.account_name?`<div class="pay-row"><span class="pay-label">Account Name</span><span class="pay-val">${pd.account_name}</span></div>`:""}${pd.bank_name?`<div class="pay-row"><span class="pay-label">Bank</span><span class="pay-val">${pd.bank_name}</span></div>`:""}${pd.account_number?`<div class="pay-row"><span class="pay-label">Account Number</span><span class="pay-val">${pd.account_number}</span></div>`:""}${pd.ifsc?`<div class="pay-row"><span class="pay-label">IFSC Code</span><span class="pay-val">${pd.ifsc}</span></div>`:""}${pd.branch?`<div class="pay-row"><span class="pay-label">Branch</span><span class="pay-val">${pd.branch}</span></div>`:""}${companyProfile?.email?`<div class="pay-row"><span class="pay-label">Email</span><span class="pay-val">${companyProfile.email}</span></div>`:""}</div></div>` : ""}
 <div class="doc-disclaimer">This itinerary is prepared exclusively for <strong>${lead.name||"you"}</strong> by <strong>${co}</strong>. All prices are subject to availability and confirmation.</div>
-</div></div></body></html>`;
+</div>
+<div style="background:#F1F5F9;padding:14px 32px;border-top:2px solid ${accent}22;display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap">
+${companyProfile?.logo?`<img src="${companyProfile.logo}" alt="logo" style="height:36px;object-fit:contain;flex-shrink:0"/>`:""}
+<div style="font-size:11px;color:#475569;line-height:1.8"><strong style="font-size:12px;color:#0F172A;display:block;margin-bottom:2px">${co}</strong>${[companyProfile?.phone1&&`📞 ${companyProfile.phone1}${companyProfile?.phone2?" | "+companyProfile.phone2:""}`,companyProfile?.email&&`✉ ${companyProfile.email}`,companyProfile?.address&&`📍 ${companyProfile.address}`,bizSettings?.emergency_contact&&`Emergency: ${bizSettings.emergency_contact}`].filter(Boolean).join("<br>")}</div>
+</div>
+</div></body></html>`;
      setQuickModal(p => ({ ...p, parsing: false, html: fullHtml }));
     } catch(e) {
      toast$("Generate error: " + e.message, true);
@@ -9590,6 +9796,17 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
          <SInput type="number" placeholder="0" value={simpleData.kids||""} onChange={e=>updS("kids",Number(e.target.value))}/>
         </div>
         <div>
+         <SLabel>Package Code <span style={{ color:"#9CA3AF", fontWeight:400 }}>(optional)</span></SLabel>
+         <SInput placeholder="e.g. GOA-5N-FML" value={simpleData.package_code||""} onChange={e=>updS("package_code",e.target.value)}/>
+        </div>
+        <div>
+         <SLabel>Category</SLabel>
+         <select value={simpleData.category||"Domestic"} onChange={e=>updS("category",e.target.value)}
+          style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, background:"#fff", outline:"none", boxSizing:"border-box" }}>
+          {["Domestic","International","Honeymoon","Family","Adventure","Pilgrimage","Corporate","Cruise"].map(c=><option key={c} value={c}>{c}</option>)}
+         </select>
+        </div>
+        <div>
          <SLabel>Link to Lead <span style={{ color:"#9CA3AF", fontWeight:400 }}>(optional)</span></SLabel>
          <select value={simpleData.lead_id} onChange={e => { const l=leads.find(x=>x.id===e.target.value); updS("lead_id",e.target.value); updS("lead_name",l?l.name:""); }}
           style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, background:"#fff", outline:"none", boxSizing:"border-box" }}>
@@ -9598,6 +9815,28 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
          </select>
         </div>
        </div>
+      </div>
+
+      {/* Description */}
+      <div style={{ background:"#fff", borderRadius:14, padding:20, border:"1px solid #E5E7EB" }}>
+       <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14, borderBottom:"1px solid #F3F4F6", paddingBottom:8 }}>
+        <div style={{ fontSize:14, fontWeight:700, color:"#0F172A" }}>Destination Description</div>
+        <Btn v="ghost" s={{ padding:"5px 12px", fontSize:12, color:"#7C3AED", border:"1px solid #C4B5FD" }} spin={!!simpleData._genLoading}
+         onClick={async () => {
+          if (simpleData._genLoading) return;
+          if (!simpleData.destination) return toast$("Enter a destination first", true);
+          updS("_genLoading", true);
+          const bizName = bizSettings?.name || "our agency";
+          const prompt = `Write a compelling 2-3 paragraph travel description for ${simpleData.destination} suitable for a ${simpleData.category||"Domestic"} tour package. Mention highlights, best experiences, and what makes it special. Keep it engaging and professional. For agency: ${bizName}.`;
+          try {
+           const text = await askClaude(prompt, "You are a professional travel content writer. Write clear, engaging, professional content. Do not include any JSON formatting, just plain text paragraphs.", 500);
+           if (text) updS("description", text.trim());
+           else toast$("AI generation failed", true);
+          } catch(e) { toast$("AI generation failed: " + e.message, true); }
+          finally { updS("_genLoading", false); }
+         }}>✨ Generate with AI</Btn>
+       </div>
+       <STextarea placeholder={`Write a description about ${simpleData.destination||"the destination"} for the customer…`} value={simpleData.description||""} onChange={e=>updS("description",e.target.value)} rows={5}/>
       </div>
 
       {/* Package Options */}
@@ -9667,9 +9906,21 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
             ))}
            </div>
            {/* Price for this option */}
-           <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, borderTop:"1px solid #F3F4F6", paddingTop:10 }}>
+           <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:10, borderTop:"1px solid #F3F4F6", paddingTop:10 }}>
             <div>
-             <SLabel>Package Price (₹)</SLabel>
+             <SLabel>Price per Adult (₹)</SLabel>
+             <SInput type="number" placeholder="0" value={opt.price_per_adult||""} onChange={e=>updOption(oi,"price_per_adult",e.target.value)}/>
+            </div>
+            <div>
+             <SLabel>Price per Child (₹)</SLabel>
+             <SInput type="number" placeholder="0" value={opt.price_per_child||""} onChange={e=>updOption(oi,"price_per_child",e.target.value)}/>
+            </div>
+            <div>
+             <SLabel>Rooms</SLabel>
+             <SInput type="number" placeholder="1" value={opt.rooms||"1"} onChange={e=>updOption(oi,"rooms",e.target.value)}/>
+            </div>
+            <div>
+             <SLabel>Total Package Price (₹)</SLabel>
              <SInput type="number" placeholder="0" value={opt.price||""} onChange={e=>updOption(oi,"price",e.target.value)}/>
             </div>
             <div>
@@ -9681,6 +9932,7 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
               <option value="both">Both Total &amp; Per Person</option>
              </select>
             </div>
+            <div/>
             <div style={{ gridColumn:"1/-1" }}>
              <label style={{ display:"flex", alignItems:"center", gap:8, cursor:"pointer", fontSize:13 }}>
               <input type="checkbox" checked={!!opt.show_flight_extra} onChange={e=>updOption(oi,"show_flight_extra",e.target.checked)} style={{ width:15, height:15 }}/>
@@ -9698,6 +9950,59 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
          </div>
         );
        })}
+      </div>
+
+      {/* Flights */}
+      <div style={{ background:"#fff", borderRadius:14, padding:20, border:"1px solid #E5E7EB" }}>
+       <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14, borderBottom:"1px solid #F3F4F6", paddingBottom:8 }}>
+        <div>
+         <div style={{ fontSize:14, fontWeight:700, color:"#0F172A" }}>✈ Flight Details</div>
+         <div style={{ fontSize:11, color:"#94A3B8", marginTop:2 }}>Add individual flight routes — each row is one flight leg</div>
+        </div>
+        <Btn v="ghost" s={{ padding:"5px 12px", fontSize:12, border:"1px solid #D5E1EE" }} onClick={() => updS("flights", [...(simpleData.flights||[]), EMPTY_FLIGHT()])}>+ Add Flight</Btn>
+       </div>
+       {(!simpleData.flights||simpleData.flights.length===0) && (
+        <div style={{ textAlign:"center", padding:"16px 0", color:"#9CA3AF", fontSize:13 }}>No flights added. Click "+ Add Flight" to add a flight route.</div>
+       )}
+       {(simpleData.flights||[]).map((fl, fi) => (
+        <div key={fi} style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1.5fr 1fr 1.2fr 1fr auto", gap:8, marginBottom:8, alignItems:"end" }}>
+         <div>
+          {fi===0 && <SLabel>From</SLabel>}
+          <SInput placeholder="DEL" value={fl.from||""} onChange={e=>updSimpleFlight(fi,"from",e.target.value)}/>
+         </div>
+         <div>
+          {fi===0 && <SLabel>To</SLabel>}
+          <SInput placeholder="BOM" value={fl.to||""} onChange={e=>updSimpleFlight(fi,"to",e.target.value)}/>
+         </div>
+         <div>
+          {fi===0 && <SLabel>Airline</SLabel>}
+          <SInput list="simple-airlines" placeholder="Select or type" value={fl.airline||""} onChange={e=>updSimpleFlight(fi,"airline",e.target.value)}/>
+          <datalist id="simple-airlines">
+           {["IndiGo","Air India","SpiceJet","Vistara","GoAir","AirAsia India","Alliance Air","Emirates","Qatar Airways","Etihad","Singapore Airlines","British Airways","Lufthansa","Air France","Flydubai"].map(a=><option key={a} value={a}/>)}
+          </datalist>
+         </div>
+         <div>
+          {fi===0 && <SLabel>Flight No.</SLabel>}
+          <SInput placeholder="6E-123" value={fl.flight_no||""} onChange={e=>updSimpleFlight(fi,"flight_no",e.target.value)}/>
+         </div>
+         <div>
+          {fi===0 && <SLabel>Date</SLabel>}
+          <SInput type="date" value={fl.date||""} onChange={e=>updSimpleFlight(fi,"date",e.target.value)}/>
+         </div>
+         <div>
+          {fi===0 && <SLabel>Class</SLabel>}
+          <select value={fl.class||"Economy"} onChange={e=>updSimpleFlight(fi,"class",e.target.value)}
+           style={{ width:"100%", border:"1px solid #D1D5DB", borderRadius:8, padding:"8px 11px", fontSize:13, background:"#fff", outline:"none", boxSizing:"border-box" }}>
+           {["Economy","Business","First Class"].map(c=><option key={c} value={c}>{c}</option>)}
+          </select>
+         </div>
+         <div>
+          {fi===0 && <SLabel>&nbsp;</SLabel>}
+          <button onClick={() => updS("flights", (simpleData.flights||[]).filter((_,i)=>i!==fi))}
+           style={{ background:"none", border:"1px solid #FCA5A5", borderRadius:7, color:"#EF4444", cursor:"pointer", padding:"7px 10px", fontSize:12 }}>✕</button>
+         </div>
+        </div>
+       ))}
       </div>
 
       {/* Days */}
@@ -9721,7 +10026,7 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
            <button onClick={() => removeDay(idx)} style={{ background:"none", border:"1px solid #FCA5A5", borderRadius:7, color:"#EF4444", cursor:"pointer", padding:"6px 10px", fontSize:12 }}>✕</button>
           )}
          </div>
-         <STextarea placeholder={"Activities (one per line):\nArrival at Cochin Airport\nCheck-in at hotel\nBackwater cruise – 3 hours\nEvening at Marine Drive"} value={d.activities} onChange={e=>updDay(idx,"activities",e.target.value)} rows={4}/>
+         <STextarea placeholder={"Activities (one per line):\nArrival at Cochin Airport\nCheck-in at hotel\nBackwater cruise – 3 hours\nEvening at Marine Drive"} value={d.activities||""} onChange={e=>updDay(idx,"activities",e.target.value)} rows={4}/>
         </div>
        ))}
       </div>
@@ -9732,19 +10037,76 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
         <div>
          <SLabel>Inclusions <span style={{ color:"#9CA3AF", fontWeight:400 }}>(one per line)</span></SLabel>
-         <STextarea placeholder={"Accommodation on CP basis\nAirport transfers\nSightseeing as per itinerary\nAll taxes"} value={simpleData.inclusions} onChange={e=>updS("inclusions",e.target.value)} rows={5}/>
+         <STextarea placeholder={"Accommodation on CP basis\nAirport transfers\nSightseeing as per itinerary\nAll taxes"} value={simpleData.inclusions||""} onChange={e=>updS("inclusions",e.target.value)} rows={5}/>
         </div>
         <div>
          <SLabel>Exclusions <span style={{ color:"#9CA3AF", fontWeight:400 }}>(one per line)</span></SLabel>
-         <STextarea placeholder={"Airfare\nPersonal expenses\nEntry tickets\nMeals not mentioned"} value={simpleData.exclusions} onChange={e=>updS("exclusions",e.target.value)} rows={5}/>
+         <STextarea placeholder={"Airfare\nPersonal expenses\nEntry tickets\nMeals not mentioned"} value={simpleData.exclusions||""} onChange={e=>updS("exclusions",e.target.value)} rows={5}/>
         </div>
        </div>
       </div>
 
+      {/* Extra Services */}
+      <div style={{ background:"#fff", borderRadius:14, padding:20, border:"1px solid #E5E7EB" }}>
+       <div style={{ fontSize:14, fontWeight:700, color:"#0F172A", marginBottom:14, borderBottom:"1px solid #F3F4F6", paddingBottom:8 }}>Extra Services Included</div>
+       <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr 1fr", gap:10 }}>
+        {[["meal","Meal"],["hotel","Hotel"],["transport","Transport"],["sightseeing","Sightseeing"]].map(([k, label]) => (
+         <label key={k} style={{ display:"flex", alignItems:"center", gap:8, cursor:"pointer", fontSize:13, padding:"8px 12px", border:`2px solid ${(simpleData.extra_services||{})[k] ? "#16A34A" : "#E5E7EB"}`, borderRadius:10, background:(simpleData.extra_services||{})[k] ? "#F0FDF4" : "#FAFAFA", transition:"all 0.15s" }}>
+          <input type="checkbox" checked={!!((simpleData.extra_services||{})[k])}
+           onChange={e => updS("extra_services", { ...(simpleData.extra_services||{}), [k]: e.target.checked })}
+           style={{ width:15, height:15, accentColor:"#16A34A" }}/>
+          <span style={{ fontWeight:600, color:(simpleData.extra_services||{})[k] ? "#15803D" : "#6B7280" }}>{label}</span>
+          <span style={{ marginLeft:"auto", fontSize:11, fontWeight:700, color:(simpleData.extra_services||{})[k] ? "#16A34A" : "#9CA3AF" }}>{(simpleData.extra_services||{})[k] ? "YES" : "NO"}</span>
+         </label>
+        ))}
+       </div>
+      </div>
+
+      {/* Booking & Cancellation Policies */}
+      <div style={{ background:"#fff", borderRadius:14, padding:20, border:"1px solid #E5E7EB" }}>
+       <div style={{ fontSize:14, fontWeight:700, color:"#0F172A", marginBottom:14, borderBottom:"1px solid #F3F4F6", paddingBottom:8 }}>Booking & Cancellation Policy</div>
+       <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
+        <div>
+         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:4 }}>
+          <SLabel>Booking / Payment Policy</SLabel>
+          <button onClick={() => updS("booking_policy", DEFAULT_BOOKING_POLICY)}
+           style={{ background:"#EEF3F9", border:"1px solid #D5E1EE", borderRadius:5, color:"#1A6B8A", fontSize:11, padding:"2px 8px", cursor:"pointer" }}>Quick Fill</button>
+         </div>
+         <STextarea placeholder={"50% advance for confirmation\nFull payment before departure\nVouchers issued post confirmation"} value={simpleData.booking_policy||""} onChange={e=>updS("booking_policy",e.target.value)} rows={6}/>
+        </div>
+        <div>
+         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:4 }}>
+          <SLabel>Cancellation Policy</SLabel>
+          <button onClick={() => updS("cancellation_policy", DEFAULT_CANCEL_POLICY)}
+           style={{ background:"#FEF3F3", border:"1px solid #FCA5A5", borderRadius:5, color:"#B91C1C", fontSize:11, padding:"2px 8px", cursor:"pointer" }}>Quick Fill</button>
+         </div>
+         <STextarea placeholder={"0–10 days: 100% charges\n11–20 days: 70% charges\n21–30 days: 30% charges"} value={simpleData.cancellation_policy||""} onChange={e=>updS("cancellation_policy",e.target.value)} rows={6}/>
+        </div>
+       </div>
+      </div>
+
+      {/* Payment / Bank Details */}
+      {(() => { const pd = bizSettings?.payment_details || {}; return pd.account_number ? (
+       <div style={{ background:"#EFF6FF", borderRadius:14, padding:20, border:"1px solid #BFDBFE" }}>
+        <div style={{ fontSize:14, fontWeight:700, color:"#1D4ED8", marginBottom:12, borderBottom:"1px solid #BFDBFE", paddingBottom:8 }}>🏦 Payment / Bank Transfer Details</div>
+        <div style={{ fontSize:12, color:"#1D4ED8", marginBottom:10 }}>These bank details will appear on the PDF so clients know where to transfer payment. Update them in Settings → Payment Details.</div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, fontSize:13 }}>
+         {pd.account_name && <div><span style={{ color:"#64748B", fontSize:11, textTransform:"uppercase", letterSpacing:.5 }}>Account Name</span><div style={{ fontWeight:700, color:"#0F172A" }}>{pd.account_name}</div></div>}
+         {pd.bank_name && <div><span style={{ color:"#64748B", fontSize:11, textTransform:"uppercase", letterSpacing:.5 }}>Bank</span><div style={{ fontWeight:600, color:"#0F172A" }}>{pd.bank_name}</div></div>}
+         {pd.account_number && <div><span style={{ color:"#64748B", fontSize:11, textTransform:"uppercase", letterSpacing:.5 }}>Account Number</span><div style={{ fontWeight:800, color:"#1D4ED8", letterSpacing:1 }}>{pd.account_number}</div></div>}
+         {pd.ifsc && <div><span style={{ color:"#64748B", fontSize:11, textTransform:"uppercase", letterSpacing:.5 }}>IFSC</span><div style={{ fontWeight:700, color:"#0F172A", letterSpacing:.5 }}>{pd.ifsc}</div></div>}
+        </div>
+       </div>
+      ) : (
+       <div style={{ background:"#F8FAFC", borderRadius:14, padding:16, border:"1px dashed #CBD5E1", textAlign:"center", fontSize:13, color:"#94A3B8" }}>
+        🏦 Bank transfer details not configured. <span style={{ color:"#1A6B8A", cursor:"pointer", textDecoration:"underline" }} onClick={() => window.location.hash="#settings"}>Set them in Settings → Payment Details</span> to show on PDFs.
+       </div>
+      )})()}
+
       {/* Notes */}
       <div style={{ background:"#fff", borderRadius:14, padding:20, border:"1px solid #E5E7EB" }}>
        <div style={{ fontSize:14, fontWeight:700, color:"#0F172A", marginBottom:14, borderBottom:"1px solid #F3F4F6", paddingBottom:8 }}>Notes</div>
-       <STextarea placeholder="Any special notes, terms, or instructions for the client…" value={simpleData.notes} onChange={e=>updS("notes",e.target.value)} rows={3}/>
+       <STextarea placeholder="Any special notes, terms, or instructions for the client…" value={simpleData.notes||""} onChange={e=>updS("notes",e.target.value)} rows={3}/>
       </div>
 
       {/* Save */}
@@ -11932,14 +12294,19 @@ body{font-family:Arial,Helvetica,sans-serif;background:#fff;color:#111;font-size
 </style></head><body>
 <div class="doc-wrap">
 <div class="doc-header">
- <div><div class="co-name">${co}</div><div class="co-sub">${companyProfile?.address||""}</div><div class="co-sub">${companyProfile?.phone1||""} ${companyProfile?.phone2?"| "+companyProfile.phone2:""}</div></div>
+ <div>${companyProfile?.logo?`<img src="${companyProfile.logo}" style="height:44px;object-fit:contain;margin-bottom:6px;display:block" alt="logo"/>`:""}<div class="co-name">${co}</div><div class="co-sub">${companyProfile?.address||""}</div><div class="co-sub">${companyProfile?.phone1||""}${companyProfile?.phone2?" | "+companyProfile.phone2:""}</div>${companyProfile?.email?`<div class="co-sub">${companyProfile.email}</div>`:""}</div>
  <div class="cust-box"><div class="pay-label">Prepared for</div><div class="cust-name">${lead.name||"Guest"}</div><div>${lead.destination||""}</div><div>${lead.travel_date||""}${lead.end_date?" → "+lead.end_date:""}</div><div>${pax}</div></div>
 </div>
 <div class="doc-body">
 ${cleanContent}
 ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Details</h3><div class="pay-grid">${pd.account_name?`<div class="pay-row"><span class="pay-label">Account Name</span><span class="pay-val">${pd.account_name}</span></div>`:""}${pd.bank_name?`<div class="pay-row"><span class="pay-label">Bank</span><span class="pay-val">${pd.bank_name}</span></div>`:""}${pd.account_number?`<div class="pay-row"><span class="pay-label">Account Number</span><span class="pay-val">${pd.account_number}</span></div>`:""}${pd.ifsc?`<div class="pay-row"><span class="pay-label">IFSC Code</span><span class="pay-val">${pd.ifsc}</span></div>`:""}${pd.branch?`<div class="pay-row"><span class="pay-label">Branch</span><span class="pay-val">${pd.branch}</span></div>`:""}${companyProfile?.email?`<div class="pay-row"><span class="pay-label">Email</span><span class="pay-val">${companyProfile.email}</span></div>`:""}</div></div>` : ""}
 <div class="doc-disclaimer">This itinerary is prepared exclusively for <strong>${lead.name||"you"}</strong> by <strong>${co}</strong>. All prices are subject to availability and confirmation.</div>
-</div></div></body></html>`;
+</div>
+<div style="background:#F1F5F9;padding:14px 32px;border-top:2px solid ${accent}22;display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap">
+${companyProfile?.logo?`<img src="${companyProfile.logo}" alt="logo" style="height:36px;object-fit:contain;flex-shrink:0"/>`:""}
+<div style="font-size:11px;color:#475569;line-height:1.8"><strong style="font-size:12px;color:#0F172A;display:block;margin-bottom:2px">${co}</strong>${[companyProfile?.phone1&&`📞 ${companyProfile.phone1}${companyProfile?.phone2?" | "+companyProfile.phone2:""}`,companyProfile?.email&&`✉ ${companyProfile.email}`,companyProfile?.address&&`📍 ${companyProfile.address}`,bizSettings?.emergency_contact&&`Emergency: ${bizSettings.emergency_contact}`].filter(Boolean).join("<br>")}</div>
+</div>
+</div></body></html>`;
      setQuickModal(p => ({ ...p, parsing: false, html: fullHtml }));
     } catch(e) {
      toast$("Generate error: " + e.message, true);
@@ -12073,6 +12440,743 @@ ${(pd.bank_name||pd.account_number) ? `<div class="pay-footer"><h3>Payment Detai
  );
 }
 
+// ─── TICKET DETAIL PANEL (used inside Support Tickets tab) ───────────────────
+function TicketDetailPanel({ t, lead, users, inp, resolveTicket, setTickets, toast$ }) {
+ const [comments, setComments] = useState(null);
+ const [reply, setReply] = useState("");
+ const [posting, setPosting] = useState(false);
+ const [replyErr, setReplyErr] = useState("");
+ const bottomRef = useRef(null);
+ const authUser = (() => { try { return JSON.parse(localStorage.getItem("sfn_auth_user") || "{}"); } catch { return {}; } })();
+
+ useEffect(() => {
+  fetch(`/api/portal/admin/tickets/${t.id}/comments`)
+   .then(async r => { const d = await r.json(); if (r.ok) setComments(d); else setComments([]); })
+   .catch(e => { console.error("Load comments:", e); setComments([]); });
+ }, [t.id]);
+
+ useEffect(() => { bottomRef.current?.scrollIntoView({ behavior:"smooth" }); }, [comments]);
+
+ const sendReply = async e => {
+  e.preventDefault();
+  if (!reply.trim()) return;
+  setReplyErr(""); setPosting(true);
+  try {
+   const r = await fetch(`/api/portal/admin/tickets/${t.id}/comments`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ message: reply.trim(), author_name: authUser?.name || "Support Agent" }) });
+   const c = await r.json();
+   if (r.ok) { setComments(p => [...(p||[]), c]); setReply(""); }
+   else setReplyErr(c.error || `Server error (${r.status})`);
+  } catch(ex) { setReplyErr("Connection error: " + ex.message); }
+  setPosting(false);
+ };
+
+ return (
+  <div style={{ borderTop: "1px solid #F1F5F9", padding: "16px 18px", background: "#FAFBFC" }}>
+   {/* Controls row */}
+   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
+    <div>
+     <label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Assign To</label>
+     <select style={inp} value={t.assigned_to || ""} onChange={async e => {
+      const val = e.target.value;
+      await fetch(`/api/portal/admin/tickets/${t.id}`, { method:"PATCH", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ assigned_to: val || null }) });
+      setTickets(p => p.map(x => x.id === t.id ? { ...x, assigned_to: val || null } : x));
+     }}>
+      <option value="">— Unassigned —</option>
+      {(users || []).filter(u => u.status !== "Inactive").map(u => <option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}
+     </select>
+    </div>
+    <div>
+     <label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Linked Lead</label>
+     <div style={{ ...inp, background: "#F1F5F9", color: "#475569", cursor: "default", lineHeight: "1.4" }}>{lead ? (lead.name || lead.email || t.lead_id) : (t.lead_id ? t.lead_id.slice(0,12)+"…" : "None")}</div>
+    </div>
+   </div>
+
+   {/* Description */}
+   {t.description && <div style={{ fontSize: 13, color: "#334155", lineHeight: 1.7, marginBottom: 12, background: "#fff", border: "1px solid #E2E8F0", borderRadius: 6, padding: "10px 14px" }}>{t.description}</div>}
+
+   {/* Comment thread */}
+   <div style={{ marginBottom: 12 }}>
+    <div style={{ fontSize: 11, fontWeight: 700, color: "#64748B", textTransform: "uppercase", letterSpacing: .5, marginBottom: 8 }}>Conversation</div>
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 240, overflowY: "auto", padding: "4px 0" }}>
+     {!comments ? <div style={{ fontSize: 12, color: "#94A3B8" }}>Loading…</div>
+     : comments.length === 0 ? <div style={{ fontSize: 12, color: "#94A3B8", fontStyle: "italic" }}>No messages yet. Reply below to start the conversation.</div>
+     : comments.map(c => (
+      <div key={c.id} style={{ display:"flex", flexDirection:"column", alignItems: c.author_type === "agent" ? "flex-end" : "flex-start" }}>
+       <div style={{ maxWidth: "75%", background: c.author_type === "agent" ? "#1A6B8A" : "#F1F5F9", color: c.author_type === "agent" ? "#fff" : "#1E293B", borderRadius: c.author_type === "agent" ? "10px 10px 2px 10px" : "10px 10px 10px 2px", padding: "8px 12px", fontSize: 13, lineHeight: 1.6 }}>
+        {c.message}
+       </div>
+       <div style={{ fontSize: 10, color: "#94A3B8", marginTop: 2, padding: "0 4px" }}>{c.author_type === "agent" ? `🛡️ ${c.author_name}` : `👤 ${c.author_name}`} · {new Date(c.created_at).toLocaleString("en-IN", { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" })}</div>
+      </div>
+     ))}
+     <div ref={bottomRef}/>
+    </div>
+   </div>
+
+   {/* Reply input */}
+   {t.status !== "closed" && (
+    <form onSubmit={sendReply} style={{ display:"flex", flexDirection:"column", gap: 6, marginBottom: 12 }}>
+     {replyErr && <div style={{ background:"#FEF2F2", color:"#DC2626", borderRadius:5, padding:"6px 10px", fontSize:12 }}>{replyErr}</div>}
+     <div style={{ display:"flex", gap: 8 }}>
+      <input value={reply} onChange={e => setReply(e.target.value)} placeholder="Type a reply to customer…" style={{ ...inp, flex: 1 }}/>
+      <button type="submit" disabled={posting || !reply.trim()} style={{ background: "#1A6B8A", color: "#fff", border: "none", borderRadius: 6, padding: "8px 16px", fontSize: 12, fontWeight: 600, cursor: "pointer", flexShrink: 0, opacity: posting ? .6 : 1 }}>Reply</button>
+     </div>
+    </form>
+   )}
+
+   {/* Action buttons */}
+   <div style={{ display:"flex", gap: 8, flexWrap:"wrap" }}>
+    {t.status === "open" && <>
+     <button onClick={() => resolveTicket(t.id, "resolved")} style={{ background: "#DCFCE7", color: "#166534", border: "none", borderRadius: 6, padding: "7px 16px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>✓ Mark Resolved</button>
+     <button onClick={() => resolveTicket(t.id, "closed")} style={{ background: "#F1F5F9", color: "#64748B", border: "none", borderRadius: 6, padding: "7px 16px", fontSize: 12, cursor: "pointer" }}>Close</button>
+     <button onClick={async () => {
+      try {
+       const r = await fetch("/api/tasks", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ title:`[Portal] ${t.subject}`, description: t.description||"", priority: t.priority === "high" ? "High" : t.priority === "low" ? "Low" : "Medium", status:"Open", lead_id: t.lead_id||null, assigned_to: t.assigned_to||null, source:"portal", ticket_id: t.id, due_date:null }) });
+       if (r.ok) toast$("Task created in CRM Tasks ✓");
+       else { const d = await r.json(); toast$(d.error || "Failed to create task", true); }
+      } catch { toast$("Failed to create task", true); }
+     }} style={{ background: "#EFF6FF", color: "#1D4ED8", border: "1px solid #BFDBFE", borderRadius: 6, padding: "7px 16px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>+ Create CRM Task</button>
+    </>}
+    {t.status === "resolved" && <button onClick={() => resolveTicket(t.id, "closed")} style={{ background: "#F1F5F9", color: "#64748B", border: "none", borderRadius: 6, padding: "7px 16px", fontSize: 12, cursor: "pointer" }}>Close</button>}
+    {(t.status === "resolved" || t.status === "closed") && <button onClick={async () => {
+     const r = await fetch(`/api/portal/admin/tickets/${t.id}`, { method:"PATCH", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ status:"open", closed_at:null }) });
+     if (r.ok) { setTickets(p => p.map(x => x.id===t.id ? {...x, status:"open", closed_at:null} : x)); toast$("Ticket reopened"); }
+     else toast$("Failed to reopen", true);
+    }} style={{ background:"#FFF7ED", color:"#C2410C", border:"1px solid #FED7AA", borderRadius:6, padding:"7px 16px", fontSize:12, fontWeight:600, cursor:"pointer" }}>↩ Reopen</button>}
+   </div>
+  </div>
+ );
+}
+
+// ─── WEBSITE CONTROL PANEL ────────────────────────────────────────────────────
+function PageWebsite({ leads, users, toast$ }) {
+ const [tab, setTab] = useState("enquiries");
+ // ── theme
+ const [theme, setTheme] = useState("voyage");
+ const [saving, setSaving] = useState(false);
+ // ── packages
+ const [packages, setPackages] = useState([]);
+ const [pkgForm, setPkgForm] = useState(null); // null=closed, {}=new, {...}=edit
+ const [pkgSaving, setPkgSaving] = useState(false);
+ const [pkgTab, setPkgTab] = useState("basic");
+ // ── customers
+ const [customers, setCustomers] = useState([]);
+ const [custForm, setCustForm] = useState(null);
+ const [custSaving, setCustSaving] = useState(false);
+ const [newCustResult, setNewCustResult] = useState(null);
+ const [resetPwdResult, setResetPwdResult] = useState(null); // { id, temp_password }
+ const [editLeadCust, setEditLeadCust] = useState(null); // { id, lead_id } — inline lead picker
+ // ── tickets
+ const [tickets, setTickets] = useState([]);
+ const [openTicket, setOpenTicket] = useState(null); // expanded ticket id
+
+ useEffect(() => {
+  fetch("/api/public/theme").then(r => r.json()).then(d => { if (d?.theme) setTheme(d.theme); }).catch(() => {});
+  fetch("/api/website-packages").then(r => r.json()).then(d => { if (Array.isArray(d)) setPackages(d); }).catch(() => {});
+  fetch("/api/portal/admin/customers").then(r => r.json()).then(d => { if (Array.isArray(d)) setCustomers(d); }).catch(() => {});
+  fetch("/api/portal/admin/tickets").then(r => r.json()).then(d => { if (Array.isArray(d)) setTickets(d); }).catch(() => {});
+ }, []);
+
+ const enquiries = (leads || []).filter(l =>
+  (l.source || "").toLowerCase().includes("website") ||
+  (l.source || "").toLowerCase().includes("popup") ||
+  (l.source || "").toLowerCase().includes("instagram")
+ ).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+ const themes = [
+  { id: "voyage", name: "Voyage", label: "Blue & Gold", preview: "#1A6B8A", desc: "Professional, ocean-blue tones with gold accents." },
+  { id: "trek",   name: "Trek",   label: "Earthy & Warm", preview: "#5C3D2E", desc: "Warm earth tones, rustic feel. Best for adventure tours." },
+  { id: "luxe",   name: "Luxe",   label: "Minimal Luxury", preview: "#18181B", desc: "Black and gold, ultra-minimal. Best for luxury travel." },
+ ];
+
+ const applyTheme = async (id) => {
+  setSaving(true);
+  try {
+   await fetch("/api/public/theme", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theme: id }) });
+   setTheme(id);
+   if (toast$) toast$(`Theme set to "${id}". Reload the website tab to see it.`);
+  } catch { if (toast$) toast$("Failed to save theme", true); }
+  setSaving(false);
+ };
+
+ // ── package helpers
+ const savePkg = async () => {
+  if (!pkgForm?.title) return;
+  setPkgSaving(true);
+  try {
+   const isNew = !pkgForm.id;
+   const url = isNew ? "/api/website-packages" : `/api/website-packages/${pkgForm.id}`;
+   const r = await fetch(url, { method: isNew ? "POST" : "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pkgForm) });
+   const saved = await r.json();
+   setPackages(p => isNew ? [...p, saved] : p.map(x => x.id === saved.id ? saved : x));
+   setPkgForm(null);
+   if (toast$) toast$(isNew ? "Package added!" : "Package updated!");
+  } catch { if (toast$) toast$("Save failed", true); }
+  setPkgSaving(false);
+ };
+ const deletePkg = async (id) => {
+  if (!window.confirm("Delete this package?")) return;
+  await fetch(`/api/website-packages/${id}`, { method: "DELETE" });
+  setPackages(p => p.filter(x => x.id !== id));
+  if (toast$) toast$("Package deleted");
+ };
+
+ // ── customer helpers
+ const createCustomer = async () => {
+  if (!custForm?.email) return;
+  setCustSaving(true);
+  try {
+   const r = await fetch("/api/portal/admin/customers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(custForm) });
+   const data = await r.json();
+   if (data.ok) {
+    setCustomers(p => data.existing ? p.map(c => c.id === data.customer.id ? { ...c, ...data.customer } : c) : [...p, data.customer]);
+    setNewCustResult(data);
+    setCustForm(null);
+   }
+  } catch { if (toast$) toast$("Failed to create account", true); }
+  setCustSaving(false);
+ };
+
+ const resolveTicket = async (id, status) => {
+  await fetch(`/api/portal/admin/tickets/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
+  setTickets(ts => ts.map(t => t.id === id ? { ...t, status } : t));
+  if (toast$) toast$(`Ticket marked as ${status}`);
+ };
+
+ const tabs = [
+  { id: "enquiries", label: "Enquiries", icon: "📩" },
+  { id: "packages",  label: "Packages",  icon: "📦" },
+  { id: "theme",     label: "Theme",     icon: "🎨" },
+  { id: "customers", label: "Portal Users", icon: "👤" },
+  { id: "trips",     label: "Trips",     icon: "🗺️" },
+  { id: "tickets",   label: "Support Tickets", icon: "🎫" },
+ ];
+
+ const tabBtn = (id) => ({
+  padding: "8px 16px", borderRadius: 8, border: "none", cursor: "pointer",
+  background: tab === id ? "#1A6B8A" : "transparent", color: tab === id ? "#fff" : "#475569",
+  fontSize: 12, fontWeight: tab === id ? 600 : 400, display: "flex", alignItems: "center", gap: 6, transition: "all .15s", whiteSpace: "nowrap",
+ });
+ const inp = { border: "1px solid #E2E8F0", borderRadius: 6, padding: "8px 10px", fontSize: 13, outline: "none", width: "100%", boxSizing: "border-box" };
+
+ return (
+  <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20, flexWrap: "wrap", gap: 10 }}>
+    <div>
+     <h2 style={{ fontSize: 20, fontWeight: 700, color: "#0F172A", marginBottom: 4 }}>🌐 Website Control Panel</h2>
+     <p style={{ fontSize: 13, color: "#64748B" }}>Manage your public website, packages, theme, portal users and support tickets.</p>
+    </div>
+    <a href="http://localhost:3001" target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 7, background: "#1A6B8A", color: "#fff", borderRadius: 8, padding: "9px 18px", fontSize: 13, fontWeight: 600, textDecoration: "none" }}>🔗 Open Website</a>
+   </div>
+
+   <div style={{ display: "flex", gap: 4, background: "#F1F5F9", borderRadius: 10, padding: 4, marginBottom: 24, flexWrap: "wrap" }}>
+    {tabs.map(t => <button key={t.id} style={tabBtn(t.id)} onClick={() => setTab(t.id)}><span>{t.icon}</span>{t.label}</button>)}
+   </div>
+
+   {/* ── ENQUIRIES */}
+   {tab === "enquiries" && (
+    <div>
+     <p style={{ fontSize: 12, color: "#94A3B8", marginBottom: 14 }}>{enquiries.length} leads from website form + WhatsApp popup</p>
+     {enquiries.length === 0
+      ? <div style={{ textAlign: "center", padding: "60px 0", color: "#94A3B8" }}><div style={{ fontSize: 36, marginBottom: 10 }}>📭</div><div>No website enquiries yet</div></div>
+      : enquiries.map(l => (
+       <div key={l.id} style={{ background: "#fff", border: "1px solid #E2E8F0", borderRadius: 10, padding: "12px 16px", display: "flex", alignItems: "center", gap: 14, marginBottom: 8, flexWrap: "wrap" }}>
+        <div style={{ width: 36, height: 36, borderRadius: "50%", background: "#EFF6FF", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, color: "#1A6B8A", fontSize: 14, flexShrink: 0 }}>{(l.client_name||"?")[0].toUpperCase()}</div>
+        <div style={{ flex: 1, minWidth: 140 }}><div style={{ fontWeight: 600, fontSize: 13 }}>{l.client_name}</div><div style={{ fontSize: 11, color: "#64748B" }}>{l.phone}{l.email ? ` · ${l.email}` : ""}</div></div>
+        <div style={{ fontSize: 12, color: "#475569" }}>{l.destination || "—"}</div>
+        <div style={{ fontSize: 11, color: "#94A3B8" }}>{l.source}</div>
+        <div style={{ background: "#DCFCE7", color: "#166534", borderRadius: 6, padding: "3px 10px", fontSize: 11, fontWeight: 700 }}>{l.status || "New"}</div>
+       </div>
+      ))
+     }
+    </div>
+   )}
+
+   {/* ── PACKAGES */}
+   {tab === "packages" && (
+    <div>
+     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+      <p style={{ fontSize: 13, color: "#64748B" }}>{packages.length} packages on website</p>
+      <button onClick={() => { setPkgTab("basic"); setPkgForm({ title:"", dest:"", nights:5, price:"", curr:"INR", img:"", cat:"India", badge:"", active:true }); }} style={{ background: "#1A6B8A", color: "#fff", border: "none", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>+ Add Package</button>
+     </div>
+     {pkgForm && (
+      <div style={{ background: "#F8FAFC", border: "1px solid #CBD5E1", borderRadius: 10, padding: "20px", marginBottom: 20 }}>
+       <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 14 }}>{pkgForm.id ? "Edit Package" : "New Package"}</div>
+       {/* Sub-tabs */}
+       <div style={{ display: "flex", gap: 4, marginBottom: 16, background: "#E2E8F0", borderRadius: 8, padding: 4 }}>
+        {[["basic","Basic Info"],["details","Description"],["days","Itinerary"],["hotels","Hotels"],["inclusions","Inclusions"]].map(([t,l]) => (
+         <button key={t} onClick={() => setPkgTab(t)} style={{ flex:1, background: pkgTab===t ? "#fff" : "transparent", border: "none", borderRadius: 6, padding: "6px 10px", fontSize: 11, fontWeight: pkgTab===t?700:500, color: pkgTab===t?"#1A6B8A":"#64748B", cursor: "pointer", transition: "all .15s" }}>{l}</button>
+        ))}
+       </div>
+       {pkgTab === "basic" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div><label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Title *</label><input style={inp} value={pkgForm.title||""} onChange={e => setPkgForm(p => ({...p, title: e.target.value}))} placeholder="e.g. Golden Triangle"/></div>
+        <div><label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Destination</label><input style={inp} value={pkgForm.dest||""} onChange={e => setPkgForm(p => ({...p, dest: e.target.value}))} placeholder="Delhi · Agra · Jaipur"/></div>
+        <div><label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Price (₹)</label><input style={inp} type="number" value={pkgForm.price||""} onChange={e => setPkgForm(p => ({...p, price: e.target.value}))} placeholder="24999"/></div>
+        <div><label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Nights</label><input style={inp} type="number" value={pkgForm.nights||""} onChange={e => setPkgForm(p => ({...p, nights: e.target.value}))} placeholder="5"/></div>
+        <div><label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Category</label><select style={inp} value={pkgForm.cat||"India"} onChange={e => setPkgForm(p => ({...p, cat: e.target.value}))}><option>India</option><option>Asia</option><option>Europe</option><option>Island</option><option>Adventure</option><option>Luxury</option></select></div>
+        <div><label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Badge</label><input style={inp} value={pkgForm.badge||""} onChange={e => setPkgForm(p => ({...p, badge: e.target.value}))} placeholder="Bestseller / Popular / Luxury"/></div>
+        <div style={{ gridColumn: "1/-1" }}><label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Image URL</label><input style={inp} value={pkgForm.img||""} onChange={e => setPkgForm(p => ({...p, img: e.target.value}))} placeholder="https://..."/></div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}><input type="checkbox" checked={pkgForm.active !== false} onChange={e => setPkgForm(p => ({...p, active: e.target.checked}))}/><label style={{ fontSize: 13 }}>Visible on website</label></div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}><input type="checkbox" checked={!!pkgForm.featured} onChange={e => setPkgForm(p => ({...p, featured: e.target.checked}))}/><label style={{ fontSize: 13 }}>Featured (shown on Home page)</label></div>
+       </div>}
+       {pkgTab === "details" && <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div>
+         <label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Description</label>
+         <textarea style={{ ...inp, height: 100, resize: "vertical" }} value={pkgForm.description||""} onChange={e => setPkgForm(p => ({...p, description: e.target.value}))} placeholder="Describe the package experience…"/>
+        </div>
+        <div>
+         <label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Highlights (one per line)</label>
+         <textarea style={{ ...inp, height: 90, resize: "vertical" }} value={(pkgForm.highlights||[]).join("\n")} onChange={e => setPkgForm(p => ({...p, highlights: e.target.value.split("\n").map(s=>s.trim()).filter(Boolean)}))} placeholder={"Visit Taj Mahal at sunrise\nJeep safari in Ranthambore\nFort tour in Jaipur"}/>
+         <div style={{ fontSize: 10, color: "#94A3B8", marginTop: 3 }}>Each line becomes a highlight bullet on the website</div>
+        </div>
+       </div>}
+       {pkgTab === "days" && <div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+         <span style={{ fontSize: 12, color: "#64748B" }}>{(pkgForm.days||[]).length} days planned</span>
+         <button onClick={() => setPkgForm(p => ({ ...p, days: [...(p.days||[]), { day: (p.days||[]).length+1, title: "", description: "", activities: [] }] }))} style={{ background: "#1A6B8A", color: "#fff", border: "none", borderRadius: 6, padding: "6px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>+ Add Day</button>
+        </div>
+        {(pkgForm.days||[]).length === 0 && <div style={{ textAlign: "center", padding: "30px 0", color: "#94A3B8", fontSize: 13 }}>No itinerary days yet. Click "Add Day" to build a day-by-day plan.</div>}
+        {(pkgForm.days||[]).map((day, i) => (
+         <div key={i} style={{ background: "#fff", border: "1px solid #CBD5E1", borderRadius: 8, padding: "14px 16px", marginBottom: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+           <span style={{ background: "#EFF6FF", color: "#1A6B8A", borderRadius: 5, padding: "3px 10px", fontSize: 11, fontWeight: 700, flexShrink: 0 }}>Day {day.day||i+1}</span>
+           <input style={{ ...inp, flex: 1, margin: 0 }} value={day.title||""} onChange={e => setPkgForm(p => { const d=[...p.days]; d[i]={...d[i],title:e.target.value}; return {...p,days:d}; })} placeholder="Day title e.g. Arrive Delhi · City Tour"/>
+           <button onClick={() => setPkgForm(p => { const d=[...p.days]; d.splice(i,1); return {...p,days:d.map((x,j)=>({...x,day:j+1}))}; })} style={{ background: "#FEE2E2", color: "#DC2626", border: "none", borderRadius: 5, padding: "5px 10px", fontSize: 12, cursor: "pointer" }}>✕</button>
+          </div>
+          <textarea style={{ ...inp, height: 68, resize: "vertical", margin: 0 }} value={day.description||""} onChange={e => setPkgForm(p => { const d=[...p.days]; d[i]={...d[i],description:e.target.value}; return {...p,days:d}; })} placeholder="Describe the day's activities…"/>
+          <div style={{ marginTop: 8 }}>
+           <input style={{ ...inp, margin: 0, fontSize: 11 }} value={(day.activities||[]).join(", ")} onChange={e => setPkgForm(p => { const d=[...p.days]; d[i]={...d[i],activities:e.target.value.split(",").map(s=>s.trim()).filter(Boolean)}; return {...p,days:d}; })} placeholder="Activity tags (comma-sep): Sightseeing, Dinner, Transfer"/>
+          </div>
+         </div>
+        ))}
+       </div>}
+       {pkgTab === "hotels" && <div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+         <span style={{ fontSize: 12, color: "#64748B" }}>{(pkgForm.hotels||[]).length} hotels added</span>
+         <button onClick={() => setPkgForm(p => ({ ...p, hotels: [...(p.hotels||[]), { city: "", name: "", category: "3 Star", nights: 1 }] }))} style={{ background: "#1A6B8A", color: "#fff", border: "none", borderRadius: 6, padding: "6px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>+ Add Hotel</button>
+        </div>
+        {(pkgForm.hotels||[]).length === 0 && <div style={{ textAlign: "center", padding: "30px 0", color: "#94A3B8", fontSize: 13 }}>No hotels added yet.</div>}
+        {(pkgForm.hotels||[]).map((h, i) => (
+         <div key={i} style={{ background: "#fff", border: "1px solid #CBD5E1", borderRadius: 8, padding: "14px 16px", marginBottom: 10, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <div><label style={{ fontSize: 10, fontWeight: 600, color: "#94A3B8", display: "block", marginBottom: 3 }}>City</label><input style={{ ...inp, margin: 0 }} value={h.city||""} onChange={e => setPkgForm(p => { const hs=[...p.hotels]; hs[i]={...hs[i],city:e.target.value}; return {...p,hotels:hs}; })} placeholder="Delhi"/></div>
+          <div><label style={{ fontSize: 10, fontWeight: 600, color: "#94A3B8", display: "block", marginBottom: 3 }}>Hotel Name</label><input style={{ ...inp, margin: 0 }} value={h.name||""} onChange={e => setPkgForm(p => { const hs=[...p.hotels]; hs[i]={...hs[i],name:e.target.value}; return {...p,hotels:hs}; })} placeholder="The Imperial"/></div>
+          <div><label style={{ fontSize: 10, fontWeight: 600, color: "#94A3B8", display: "block", marginBottom: 3 }}>Category</label><select style={{ ...inp, margin: 0 }} value={h.category||"3 Star"} onChange={e => setPkgForm(p => { const hs=[...p.hotels]; hs[i]={...hs[i],category:e.target.value}; return {...p,hotels:hs}; })}><option>2 Star</option><option>3 Star</option><option>4 Star</option><option>5 Star</option><option>Boutique</option><option>Heritage</option><option>Resort</option></select></div>
+          <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+           <div style={{ flex: 1 }}><label style={{ fontSize: 10, fontWeight: 600, color: "#94A3B8", display: "block", marginBottom: 3 }}>Nights</label><input style={{ ...inp, margin: 0 }} type="number" min="1" value={h.nights||1} onChange={e => setPkgForm(p => { const hs=[...p.hotels]; hs[i]={...hs[i],nights:Number(e.target.value)}; return {...p,hotels:hs}; })}/></div>
+           <button onClick={() => setPkgForm(p => { const hs=[...p.hotels]; hs.splice(i,1); return {...p,hotels:hs}; })} style={{ background: "#FEE2E2", color: "#DC2626", border: "none", borderRadius: 5, padding: "8px 10px", fontSize: 12, cursor: "pointer", marginBottom: 0 }}>✕</button>
+          </div>
+         </div>
+        ))}
+       </div>}
+       {pkgTab === "inclusions" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+        <div>
+         <label style={{ fontSize: 11, fontWeight: 600, color: "#15803D", display: "block", marginBottom: 4 }}>✓ Inclusions (one per line)</label>
+         <textarea style={{ ...inp, height: 160, resize: "vertical", borderColor: "#86EFAC" }} value={(pkgForm.inclusions||[]).join("\n")} onChange={e => setPkgForm(p => ({...p, inclusions: e.target.value.split("\n").map(s=>s.trim()).filter(Boolean)}))} placeholder={"Accommodation (twin sharing)\nAll meals (MAP)\nAC vehicle transfers\nSightseeing as per itinerary\nTour manager assistance"}/>
+        </div>
+        <div>
+         <label style={{ fontSize: 11, fontWeight: 600, color: "#991B1B", display: "block", marginBottom: 4 }}>✕ Exclusions (one per line)</label>
+         <textarea style={{ ...inp, height: 160, resize: "vertical", borderColor: "#FECACA" }} value={(pkgForm.exclusions||[]).join("\n")} onChange={e => setPkgForm(p => ({...p, exclusions: e.target.value.split("\n").map(s=>s.trim()).filter(Boolean)}))} placeholder={"Flights / Train tickets\nPersonal expenses\nEntry fees to monuments\nTips and gratuities\nAnything not mentioned"}/>
+        </div>
+       </div>}
+       <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
+        <button onClick={savePkg} disabled={pkgSaving} style={{ background: "#1A6B8A", color: "#fff", border: "none", borderRadius: 8, padding: "9px 20px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>{pkgSaving ? "Saving…" : "Save Package"}</button>
+        <button onClick={() => setPkgForm(null)} style={{ background: "transparent", color: "#64748B", border: "1px solid #E2E8F0", borderRadius: 8, padding: "9px 20px", fontSize: 13, cursor: "pointer" }}>Cancel</button>
+       </div>
+      </div>
+     )}
+     {packages.length === 0 && !pkgForm
+      ? <div style={{ textAlign: "center", padding: "50px 0", color: "#94A3B8" }}><div style={{ fontSize: 36, marginBottom: 10 }}>📦</div><div>No packages yet. Click "Add Package" to create one.</div></div>
+      : <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 16 }}>
+         {packages.map(p => (
+          <div key={p.id} style={{ background: "#fff", border: "1px solid #E2E8F0", borderRadius: 10, overflow: "hidden" }}>
+           {p.img && <div style={{ height: 120, backgroundImage: `url(${p.img})`, backgroundSize: "cover", backgroundPosition: "center" }}/>}
+           <div style={{ padding: "12px 14px" }}>
+            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 2 }}>{p.title}</div>
+            <div style={{ fontSize: 11, color: "#64748B", marginBottom: 6 }}>{p.dest} · {p.nights}N · ₹{Number(p.price||0).toLocaleString("en-IN")}</div>
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+             <span style={{ background: p.active !== false ? "#DCFCE7" : "#FEE2E2", color: p.active !== false ? "#166534" : "#991B1B", borderRadius: 4, padding: "2px 7px", fontSize: 10, fontWeight: 700 }}>{p.active !== false ? "Live" : "Hidden"}</span>
+             {p.featured && <span style={{ background: "#FEF3C7", color: "#92400E", borderRadius: 4, padding: "2px 7px", fontSize: 10, fontWeight: 700 }}>Featured</span>}
+             <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+              <button onClick={() => { setPkgTab("basic"); setPkgForm({...p}); }} style={{ background: "#F1F5F9", border: "none", borderRadius: 6, padding: "4px 10px", fontSize: 11, cursor: "pointer" }}>Edit</button>
+              <button onClick={() => deletePkg(p.id)} style={{ background: "#FEF2F2", color: "#DC2626", border: "none", borderRadius: 6, padding: "4px 10px", fontSize: 11, cursor: "pointer" }}>Delete</button>
+             </div>
+            </div>
+           </div>
+          </div>
+         ))}
+        </div>
+     }
+    </div>
+   )}
+
+   {/* ── THEME */}
+   {tab === "theme" && (
+    <div>
+     <p style={{ fontSize: 13, color: "#64748B", marginBottom: 20 }}>Choose your website's visual style. Click to apply — then reload the website tab.</p>
+     <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 20 }}>
+      {themes.map(t => (
+       <div key={t.id} onClick={() => !saving && applyTheme(t.id)} style={{ background: "#fff", border: `2px solid ${theme === t.id ? t.preview : "#E2E8F0"}`, borderRadius: 12, padding: "24px 20px", cursor: saving ? "wait" : "pointer", transition: "all .2s", boxShadow: theme === t.id ? `0 0 0 3px ${t.preview}22` : "none", opacity: saving && theme !== t.id ? 0.6 : 1 }}>
+        <div style={{ width: 48, height: 48, borderRadius: 12, background: t.preview, marginBottom: 14 }}/>
+        <div style={{ fontWeight: 700, fontSize: 15, color: "#0F172A", marginBottom: 4 }}>{t.name}</div>
+        <div style={{ fontSize: 11, fontWeight: 600, color: t.preview, marginBottom: 10, letterSpacing: .5, textTransform: "uppercase" }}>{t.label}</div>
+        <p style={{ fontSize: 12, color: "#64748B", lineHeight: 1.6 }}>{t.desc}</p>
+        {theme === t.id && (
+         <div style={{ marginTop: 14, background: t.preview, color: "#fff", borderRadius: 6, padding: "5px 12px", fontSize: 12, fontWeight: 600, textAlign: "center" }}>{saving ? "Saving…" : "✓ Active Theme"}</div>
+        )}
+       </div>
+      ))}
+     </div>
+    </div>
+   )}
+
+   {/* ── PORTAL USERS */}
+   {tab === "customers" && (
+    <div>
+     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+      <p style={{ fontSize: 13, color: "#64748B" }}>{customers.length} customer portal accounts</p>
+      <button onClick={() => { setNewCustResult(null); setCustForm({ name:"", email:"", phone:"", lead_id:"" }); }} style={{ background: "#1A6B8A", color: "#fff", border: "none", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>+ Create Account</button>
+     </div>
+     {newCustResult && (
+      <div style={{ background: "#F0FDF4", border: "1px solid #86EFAC", borderRadius: 10, padding: "16px 20px", marginBottom: 16 }}>
+       <div style={{ fontWeight: 700, color: "#15803D", marginBottom: 6 }}>✓ Account {newCustResult.existing ? "updated" : "created"}!</div>
+       {newCustResult.customer?.temp_password && (
+        <div style={{ fontSize: 13, color: "#166534" }}>Temporary password: <code style={{ background: "#DCFCE7", borderRadius: 4, padding: "2px 8px", fontWeight: 700 }}>{newCustResult.customer.temp_password}</code> — share with the customer.</div>
+       )}
+       <div style={{ fontSize: 12, color: "#166534", marginTop: 6 }}>Portal login: <strong>http://localhost:3001</strong> → My Account → Login</div>
+       <button onClick={() => setNewCustResult(null)} style={{ marginTop: 8, background: "none", border: "none", color: "#64748B", cursor: "pointer", fontSize: 12 }}>Dismiss</button>
+      </div>
+     )}
+     {custForm && (
+      <div style={{ background: "#F8FAFC", border: "1px solid #CBD5E1", borderRadius: 10, padding: "20px", marginBottom: 20 }}>
+       <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Create Portal Account</div>
+       <div style={{ fontSize: 12, color: "#64748B", marginBottom: 14 }}>Link to a CRM lead — the portal user will see invoices, vouchers and trip details for that lead.</div>
+       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div style={{ gridColumn: "1/-1" }}>
+         <label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Linked Lead *</label>
+         <select style={inp} value={custForm.lead_id||""} onChange={e => {
+          const lead = leads.find(l => l.id === e.target.value);
+          setCustForm(p => ({
+           ...p,
+           lead_id: e.target.value,
+           name: lead ? (lead.name||p.name) : p.name,
+           email: lead ? (lead.email||p.email) : p.email,
+           phone: lead ? (lead.phone||p.phone) : p.phone,
+          }));
+         }}>
+          <option value="">— Select a lead —</option>
+          {leads.filter(l => l.name||l.email).sort((a,b) => (a.name||"").localeCompare(b.name||"")).map(l => (
+           <option key={l.id} value={l.id}>{l.name||l.email} {l.destination ? `· ${l.destination}` : ""} ({l.id})</option>
+          ))}
+         </select>
+        </div>
+        <div><label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Name</label><input style={inp} value={custForm.name||""} onChange={e => setCustForm(p => ({...p, name: e.target.value}))} placeholder="Customer name"/></div>
+        <div><label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Email *</label><input style={inp} value={custForm.email||""} onChange={e => setCustForm(p => ({...p, email: e.target.value}))} placeholder="customer@email.com"/></div>
+        <div style={{ gridColumn: "1/-1" }}><label style={{ fontSize: 11, fontWeight: 600, color: "#64748B", display: "block", marginBottom: 4 }}>Phone</label><input style={inp} value={custForm.phone||""} onChange={e => setCustForm(p => ({...p, phone: e.target.value}))} placeholder="+91 XXXXXXXXXX"/></div>
+       </div>
+       <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
+        <button onClick={createCustomer} disabled={custSaving} style={{ background: "#1A6B8A", color: "#fff", border: "none", borderRadius: 8, padding: "9px 20px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>{custSaving ? "Creating…" : "Create Account"}</button>
+        <button onClick={() => setCustForm(null)} style={{ background: "transparent", color: "#64748B", border: "1px solid #E2E8F0", borderRadius: 8, padding: "9px 20px", fontSize: 13, cursor: "pointer" }}>Cancel</button>
+       </div>
+      </div>
+     )}
+     {customers.length === 0 && !custForm
+      ? <div style={{ textAlign: "center", padding: "50px 0", color: "#94A3B8" }}><div style={{ fontSize: 36, marginBottom: 10 }}>👤</div><div>No portal accounts yet.</div></div>
+      : <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+         {customers.map(c => (
+          <div key={c.id} style={{ background: "#fff", border: "1px solid #E2E8F0", borderRadius: 10, padding: "12px 16px", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+           <div style={{ width: 36, height: 36, borderRadius: "50%", background: "#EFF6FF", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, color: "#1A6B8A", fontSize: 14, flexShrink: 0 }}>{(c.name||"?")[0].toUpperCase()}</div>
+           <div style={{ flex: 1, minWidth: 160 }}><div style={{ fontWeight: 600, fontSize: 13 }}>{c.name}</div><div style={{ fontSize: 11, color: "#64748B" }}>{c.email}{c.phone ? ` · ${c.phone}` : ""}</div></div>
+           {c.lead_id && (() => { const l = leads.find(x => x.id === c.lead_id); return <div style={{ fontSize: 11, background: "#EFF6FF", color: "#1A6B8A", borderRadius: 6, padding: "3px 10px", fontWeight: 600 }}>Lead: {l ? (l.name||l.email||c.lead_id) : c.lead_id.slice(0,8)+"…"}</div>; })()}
+           {editLeadCust?.id === c.id ? (
+            <div style={{ display:"flex", alignItems:"center", gap:6 }}>
+             <select value={editLeadCust.lead_id||""} onChange={e => setEditLeadCust(p => ({...p, lead_id: e.target.value}))} style={{ fontSize:11, border:"1px solid #CBD5E1", borderRadius:6, padding:"3px 6px" }}>
+              <option value="">— None —</option>
+              {leads.filter(l => l.name||l.email).sort((a,b) => (a.name||"").localeCompare(b.name||"")).map(l => (
+               <option key={l.id} value={l.id}>{l.name||l.email} {l.destination ? `· ${l.destination}` : ""}</option>
+              ))}
+             </select>
+             <button onClick={async () => {
+              const r = await fetch(`/api/portal/admin/customers/${c.id}`, { method:"PATCH", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ lead_id: editLeadCust.lead_id||null }) });
+              if (r.ok) { const d = await r.json(); setCustomers(p => p.map(x => x.id === c.id ? {...x, lead_id: d.lead_id} : x)); toast$("Lead linked ✓"); }
+              else toast$("Failed to link lead", true);
+              setEditLeadCust(null);
+             }} style={{ fontSize:11, background:"#1A6B8A", color:"#fff", border:"none", borderRadius:6, padding:"3px 10px", cursor:"pointer", fontWeight:600 }}>Save</button>
+             <button onClick={() => setEditLeadCust(null)} style={{ fontSize:11, background:"transparent", color:"#64748B", border:"1px solid #E2E8F0", borderRadius:6, padding:"3px 8px", cursor:"pointer" }}>✕</button>
+            </div>
+           ) : (
+            <button onClick={() => setEditLeadCust({ id:c.id, lead_id: c.lead_id||"" })} style={{ fontSize:11, background:"#F8FAFC", color:"#475569", border:"1px solid #E2E8F0", borderRadius:6, padding:"3px 10px", cursor:"pointer" }}>{c.lead_id ? "Edit Lead" : "Link Lead"}</button>
+           )}
+           <div style={{ fontSize: 10, color: "#94A3B8" }}>{new Date(c.created_at).toLocaleDateString()}</div>
+           <div style={{ background: c.active ? "#DCFCE7" : "#FEE2E2", color: c.active ? "#166534" : "#991B1B", borderRadius: 6, padding: "2px 8px", fontSize: 11, fontWeight: 700 }}>{c.active ? "Active" : "Disabled"}</div>
+           <button onClick={async () => {
+            if (!window.confirm(`Reset password for ${c.name || c.email}? A new temporary password will be generated.`)) return;
+            try {
+             const token = localStorage.getItem("sfn_auth_token") || "";
+             const r = await fetch(`/api/portal/admin/customers/${c.id}/reset-password`, { method: "POST", headers: { "Authorization": `Bearer ${token}` } });
+             const text = await r.text();
+             let d; try { d = JSON.parse(text); } catch { alert("Server error: " + text); return; }
+             if (r.ok && d.temp_password) setResetPwdResult({ id: c.id, name: c.name||c.email, temp_password: d.temp_password });
+             else alert("Reset failed: " + (d.error || `HTTP ${r.status}`));
+            } catch(ex) { alert("Reset failed: " + ex.message); }
+           }} style={{ background: "#FFF7ED", color: "#C2410C", border: "1px solid #FED7AA", borderRadius: 6, padding: "4px 12px", fontSize: 11, fontWeight: 600, cursor: "pointer", flexShrink: 0 }}>Reset Pwd</button>
+          </div>
+         ))}
+        </div>
+     }
+     {resetPwdResult && (
+      <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999 }}>
+       <div style={{ background: "#fff", borderRadius: 14, padding: 28, maxWidth: 400, width: "90%", boxShadow: "0 20px 60px rgba(0,0,0,.3)" }}>
+        <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>Password Reset</div>
+        <div style={{ fontSize: 13, color: "#475569", marginBottom: 16 }}>New temporary password for <strong>{resetPwdResult.name}</strong>. Share this with the customer — they'll be prompted to set a permanent password on their next login.</div>
+        <div style={{ background: "#FFF7ED", border: "1px solid #FED7AA", borderRadius: 8, padding: "12px 16px", textAlign: "center", marginBottom: 20 }}>
+         <div style={{ fontSize: 11, color: "#92400E", marginBottom: 4, fontWeight: 600, textTransform: "uppercase", letterSpacing: .5 }}>Temporary Password</div>
+         <code style={{ fontSize: 22, fontWeight: 700, color: "#C2410C", letterSpacing: 2 }}>{resetPwdResult.temp_password}</code>
+        </div>
+        <div style={{ display: "flex", gap: 10 }}>
+         <button onClick={() => { navigator.clipboard?.writeText(resetPwdResult.temp_password); toast$("Copied to clipboard"); }} style={{ flex: 1, background: "#1A6B8A", color: "#fff", border: "none", borderRadius: 8, padding: "9px 0", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Copy Password</button>
+         <button onClick={() => setResetPwdResult(null)} style={{ flex: 1, background: "#F1F5F9", color: "#64748B", border: "none", borderRadius: 8, padding: "9px 0", fontSize: 13, cursor: "pointer" }}>Close</button>
+        </div>
+       </div>
+      </div>
+     )}
+    </div>
+   )}
+
+   {/* ── SUPPORT TICKETS */}
+   {tab === "tickets" && (
+    <div>
+     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+      <p style={{ fontSize: 13, color: "#64748B" }}>{tickets.filter(t => t.status === "open").length} open · {tickets.length} total</p>
+      <button onClick={() => fetch("/api/portal/admin/tickets").then(r=>r.json()).then(d=>{ if(Array.isArray(d)) setTickets(d); })} style={{ background: "transparent", border: "1px solid #E2E8F0", borderRadius: 6, padding: "5px 12px", fontSize: 12, cursor: "pointer", color: "#64748B" }}>↻ Refresh</button>
+     </div>
+     {tickets.length === 0
+      ? <div style={{ textAlign: "center", padding: "50px 0", color: "#94A3B8" }}><div style={{ fontSize: 36, marginBottom: 10 }}>🎫</div><div>No support tickets yet</div></div>
+      : <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+         {tickets.map(t => {
+          const isOpen = openTicket === t.id;
+          const lead = leads.find(l => l.id === t.lead_id);
+          return (
+           <div key={t.id} style={{ background: "#fff", border: `1px solid ${t.status === "open" ? (t.priority === "high" ? "#FECACA" : "#93C5FD") : "#E2E8F0"}`, borderRadius: 10, overflow: "hidden" }}>
+            {/* Header row — always visible */}
+            <div onClick={() => setOpenTicket(isOpen ? null : t.id)} style={{ padding: "13px 18px", cursor: "pointer", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+             <span style={{ background: t.priority === "high" ? "#FEE2E2" : t.priority === "low" ? "#F1F5F9" : "#FEF3C7", color: t.priority === "high" ? "#DC2626" : t.priority === "low" ? "#64748B" : "#D97706", borderRadius: 6, padding: "2px 10px", fontSize: 11, fontWeight: 700, textTransform: "uppercase", flexShrink: 0 }}>{t.priority}</span>
+             <span style={{ fontWeight: 700, fontSize: 13, flex: 1, color: "#0F172A" }}>{t.subject}</span>
+             <span style={{ fontSize: 11, color: "#94A3B8", flexShrink: 0 }}>{t.customer_name} · {new Date(t.created_at).toLocaleDateString("en-IN")}</span>
+             <span style={{ background: t.status === "open" ? "#EFF6FF" : t.status === "resolved" ? "#DCFCE7" : "#F1F5F9", color: t.status === "open" ? "#1D4ED8" : t.status === "resolved" ? "#166534" : "#64748B", borderRadius: 6, padding: "2px 10px", fontSize: 11, fontWeight: 600, flexShrink: 0 }}>{t.status}</span>
+             <span style={{ fontSize: 14, color: "#94A3B8", flexShrink: 0 }}>{isOpen ? "▲" : "▼"}</span>
+            </div>
+            {/* Expanded detail */}
+            {isOpen && <TicketDetailPanel t={t} lead={lead} users={users} inp={inp} resolveTicket={resolveTicket} setTickets={setTickets} toast$={toast$}/>}
+           </div>
+          );
+         })}
+        </div>
+     }
+    </div>
+   )}
+
+   {/* ── TRIPS */}
+   {tab === "trips" && <TripsPanel customers={customers} leads={leads} users={users} inp={inp} toast$={toast$}/>}
+
+  </div>
+ );
+}
+
+// ─── TRIPS PANEL ─────────────────────────────────────────────────────────────
+function TripsPanel({ customers, leads, users, inp, toast$ }) {
+ const [trips, setTrips] = useState(null);
+ const [openTrip, setOpenTrip] = useState(null); // id of expanded trip
+ const [creating, setCreating] = useState(false);
+ const [newForm, setNewForm] = useState({ customer_id:"", title:"", destination:"", start_date:"", end_date:"" });
+ const [saving, setSaving] = useState(false);
+ const [updateMsg, setUpdateMsg] = useState({});  // { [tripId]: { message, update_type } }
+ const [postingUpd, setPostingUpd] = useState({});
+ const authUser = (() => { try { return JSON.parse(localStorage.getItem("sfn_auth_user")||"{}"); } catch { return {}; } })();
+
+ const load = () => fetch("/api/portal/admin/trips").then(r=>r.json()).then(setTrips).catch(()=>setTrips([]));
+ useEffect(() => { load(); }, []);
+
+ const createTrip = async () => {
+  if (!newForm.customer_id) return toast$("Select a customer", true);
+  setSaving(true);
+  const cust = customers.find(c => c.id === newForm.customer_id);
+  const r = await fetch("/api/portal/admin/trips", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ ...newForm, lead_id: cust?.lead_id||null }) });
+  const d = await r.json();
+  if (r.ok) { setTrips(p => [d,...(p||[])]); setCreating(false); setNewForm({ customer_id:"", title:"", destination:"", start_date:"", end_date:"" }); setOpenTrip(d.id); toast$("Trip created"); }
+  else toast$(d.error||"Failed", true);
+  setSaving(false);
+ };
+
+ const toggleActivate = async (trip) => {
+  const r = await fetch(`/api/portal/admin/trips/${trip.id}/activate`, { method:"PATCH", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ is_active: !trip.is_active }) });
+  const d = await r.json();
+  if (r.ok) { setTrips(p => p.map(t => t.id===trip.id ? d : t)); toast$(d.is_active ? "Trip activated — visible to customer ✓" : "Trip deactivated"); }
+  else toast$(d.error||"Failed", true);
+ };
+
+ const saveDay = async (trip, days) => {
+  const r = await fetch(`/api/portal/admin/trips/${trip.id}`, { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ days }) });
+  const d = await r.json();
+  if (r.ok) { setTrips(p => p.map(t => t.id===trip.id ? d : t)); toast$("Days saved ✓"); }
+  else toast$(d.error||"Failed", true);
+ };
+
+ const postUpdate = async (tripId) => {
+  const u = updateMsg[tripId]||{};
+  if (!u.message?.trim()) return;
+  setPostingUpd(p => ({...p, [tripId]:true}));
+  const r = await fetch(`/api/portal/admin/trips/${tripId}/updates`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ message:u.message.trim(), update_type:u.update_type||"info", author_name: authUser?.name||"Team Safarnaama" }) });
+  const d = await r.json();
+  if (r.ok) {
+   setTrips(p => p.map(t => t.id===tripId ? { ...t, updates:[...(t.updates||[]),d] } : t));
+   setUpdateMsg(p => ({...p, [tripId]:{ message:"", update_type:"info" }}));
+   toast$("Update posted ✓");
+  } else toast$(d.error||"Failed", true);
+  setPostingUpd(p => ({...p, [tripId]:false}));
+ };
+
+ const deleteUpdate = async (tripId, updId) => {
+  if (!window.confirm("Delete this update?")) return;
+  await fetch(`/api/portal/admin/trips/${tripId}/updates/${updId}`, { method:"DELETE" });
+  setTrips(p => p.map(t => t.id===tripId ? { ...t, updates:(t.updates||[]).filter(u=>u.id!==updId) } : t));
+ };
+
+ const updTypeOpts = [["info","ℹ️ Update"],["flight","✈️ Flight Info"],["reminder","⏰ Reminder"],["important","❗ Important"]];
+ const updTypeColor = t => ({ info:"#15803D", flight:"#1D4ED8", reminder:"#C2410C", important:"#DC2626" }[t]||"#475569");
+ const updTypeBg   = t => ({ info:"#F0FDF4", flight:"#EFF6FF", reminder:"#FFF7ED", important:"#FEF2F2" }[t]||"#F8FAFC");
+
+ const blankDay = () => ({ day:(1), date:"", place:"", activity:"", cab:"", driver_name:"", driver_phone:"", pickup_point:"", pickup_time:"", hotel:"", notes:"" });
+
+ return (
+  <div>
+   <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
+    <p style={{ fontSize:13, color:"#64748B" }}>{(trips||[]).length} trips · {(trips||[]).filter(t=>t.is_active).length} active</p>
+    <button onClick={() => setCreating(true)} style={{ background:"#1A6B8A", color:"#fff", border:"none", borderRadius:8, padding:"8px 16px", fontSize:13, fontWeight:600, cursor:"pointer" }}>+ Create Trip</button>
+   </div>
+
+   {creating && (
+    <div style={{ background:"#F8FAFC", border:"1px solid #CBD5E1", borderRadius:10, padding:20, marginBottom:20 }}>
+     <div style={{ fontWeight:700, fontSize:14, marginBottom:12 }}>New Trip</div>
+     <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
+      <div style={{ gridColumn:"1/-1" }}>
+       <label style={{ fontSize:11, fontWeight:600, color:"#64748B", display:"block", marginBottom:4 }}>Customer *</label>
+       <select style={inp} value={newForm.customer_id} onChange={e => setNewForm(p => ({...p, customer_id:e.target.value}))}>
+        <option value="">— Select customer —</option>
+        {(customers||[]).map(c => <option key={c.id} value={c.id}>{c.name} ({c.email})</option>)}
+       </select>
+      </div>
+      <div><label style={{ fontSize:11, fontWeight:600, color:"#64748B", display:"block", marginBottom:4 }}>Trip Title</label><input style={inp} value={newForm.title} onChange={e=>setNewForm(p=>({...p,title:e.target.value}))} placeholder="e.g. Goa Holiday 2025"/></div>
+      <div><label style={{ fontSize:11, fontWeight:600, color:"#64748B", display:"block", marginBottom:4 }}>Destination</label><input style={inp} value={newForm.destination} onChange={e=>setNewForm(p=>({...p,destination:e.target.value}))} placeholder="e.g. Goa"/></div>
+      <div><label style={{ fontSize:11, fontWeight:600, color:"#64748B", display:"block", marginBottom:4 }}>Start Date</label><input type="date" style={inp} value={newForm.start_date} onChange={e=>setNewForm(p=>({...p,start_date:e.target.value}))}/></div>
+      <div><label style={{ fontSize:11, fontWeight:600, color:"#64748B", display:"block", marginBottom:4 }}>End Date</label><input type="date" style={inp} value={newForm.end_date} onChange={e=>setNewForm(p=>({...p,end_date:e.target.value}))}/></div>
+     </div>
+     <div style={{ display:"flex", gap:10, marginTop:14 }}>
+      <button onClick={createTrip} disabled={saving} style={{ background:"#1A6B8A", color:"#fff", border:"none", borderRadius:8, padding:"9px 20px", fontSize:13, fontWeight:600, cursor:"pointer" }}>Create</button>
+      <button onClick={()=>setCreating(false)} style={{ background:"transparent", color:"#64748B", border:"1px solid #E2E8F0", borderRadius:8, padding:"9px 20px", fontSize:13, cursor:"pointer" }}>Cancel</button>
+     </div>
+    </div>
+   )}
+
+   {!trips ? <div style={{ color:"#94A3B8", textAlign:"center", padding:"40px 0" }}>Loading…</div>
+   : trips.length === 0 && !creating ? <div style={{ textAlign:"center", padding:"50px 0", color:"#94A3B8" }}><div style={{ fontSize:36, marginBottom:10 }}>🗺️</div>No trips yet. Create one to start tracking.</div>
+   : trips.map(trip => {
+    const isOpen = openTrip === trip.id;
+    const cust = customers.find(c => c.id === trip.customer_id);
+    const updMsgState = updateMsg[trip.id] || { message:"", update_type:"info" };
+    return (
+     <div key={trip.id} style={{ background:"#fff", border:`1px solid ${trip.is_active ? "#86EFAC" : "#E2E8F0"}`, borderRadius:10, overflow:"hidden", marginBottom:10 }}>
+      {/* Header */}
+      <div style={{ padding:"13px 18px", display:"flex", alignItems:"center", gap:12, flexWrap:"wrap" }}>
+       <div style={{ flex:1, minWidth:0 }}>
+        <div style={{ fontWeight:700, fontSize:13, color:"#0F172A" }}>{trip.title || "Trip"} {trip.destination ? `— ${trip.destination}` : ""}</div>
+        <div style={{ fontSize:11, color:"#94A3B8", marginTop:2 }}>{cust?.name||trip.customer_id} · {trip.start_date||"No date"}{trip.end_date ? ` → ${trip.end_date}` : ""}</div>
+       </div>
+       <div style={{ background:trip.is_active?"#DCFCE7":"#F1F5F9", color:trip.is_active?"#166534":"#64748B", borderRadius:6, padding:"2px 10px", fontSize:11, fontWeight:700 }}>{trip.is_active?"Active":"Inactive"}</div>
+       <button onClick={()=>toggleActivate(trip)} style={{ background:trip.is_active?"#FEF2F2":"#F0FDF4", color:trip.is_active?"#DC2626":"#166534", border:`1px solid ${trip.is_active?"#FECACA":"#86EFAC"}`, borderRadius:6, padding:"4px 12px", fontSize:11, fontWeight:600, cursor:"pointer" }}>{trip.is_active?"Deactivate":"Activate"}</button>
+       <button onClick={async ()=>{ if (!isOpen && trip.updates === undefined) { const r = await fetch(`/api/portal/admin/trips/${trip.id}/updates`); const u = await r.json(); setTrips(p=>p.map(t=>t.id===trip.id?{...t,updates:u}:t)); } setOpenTrip(isOpen?null:trip.id); }} style={{ background:"transparent", border:"1px solid #E2E8F0", borderRadius:6, padding:"4px 12px", fontSize:11, cursor:"pointer", color:"#64748B" }}>{isOpen?"▲ Close":"▼ Manage"}</button>
+      </div>
+
+      {isOpen && (
+       <div style={{ borderTop:"1px solid #F1F5F9", padding:"16px 18px", background:"#FAFBFC" }}>
+        {/* Days editor */}
+        <div style={{ marginBottom:20 }}>
+         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:10 }}>
+          <div style={{ fontSize:12, fontWeight:700, color:"#64748B", textTransform:"uppercase", letterSpacing:.5 }}>Day-wise Details</div>
+          <div style={{ display:"flex", gap:6 }}>
+          {["same","next"].map(mode => {
+           const label = mode === "same" ? "+ Same Day" : "+ Next Day";
+           const addDay = () => {
+            const days = [...(trip.days||[])];
+            const last = days[days.length - 1];
+            let date = "";
+            if (last?.date) {
+             if (mode === "same") { date = last.date; }
+             else { const d = new Date(last.date); d.setDate(d.getDate()+1); date = d.toISOString().split("T")[0]; }
+            } else if (trip.start_date) { date = trip.start_date; }
+            const newDay = { ...blankDay(), day: days.length+1, date };
+            setTrips(p => p.map(t => t.id===trip.id ? { ...t, days:[...days, newDay] } : t));
+           };
+           return <button key={mode} onClick={addDay} style={{ background:"#EFF6FF", color:"#1D4ED8", border:"1px solid #BFDBFE", borderRadius:6, padding:"4px 12px", fontSize:11, cursor:"pointer" }}>{label}</button>;
+          })}
+         </div>
+         </div>
+         {(trip.days||[]).length === 0 ? <div style={{ fontSize:12, color:"#94A3B8", fontStyle:"italic" }}>No days added yet.</div>
+         : (trip.days||[]).map((day, di) => (
+          <div key={di} style={{ background:"#fff", border:"1px solid #E2E8F0", borderRadius:8, padding:"12px 14px", marginBottom:8 }}>
+           <div style={{ display:"flex", justifyContent:"space-between", marginBottom:8 }}>
+            <div style={{ fontWeight:700, fontSize:12, color:"#1A6B8A" }}>Day {day.day||di+1}</div>
+            <button onClick={() => { const days=(trip.days||[]).filter((_,i)=>i!==di); setTrips(p=>p.map(t=>t.id===trip.id?{...t,days}:t)); }} style={{ background:"none", border:"none", color:"#EF4444", cursor:"pointer", fontSize:12 }}>✕</button>
+           </div>
+           <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:8 }}>
+            {[["date","Date","date"],["place","Place","text"],["activity","Activity/Description","text"],["pickup_point","Pickup Point","text"],["pickup_time","Pickup Time","time"],["cab","Cab/Vehicle","text"],["driver_name","Driver Name","text"],["driver_phone","Driver Phone","text"],["hotel","Hotel","text"],["notes","Notes","text"]].map(([k,lbl,type])=>(
+             <div key={k} style={{ gridColumn: (k==="activity"||k==="notes") ? "1/-1" : "auto" }}>
+              <label style={{ fontSize:10, color:"#94A3B8", display:"block", marginBottom:2 }}>{lbl}</label>
+              <input type={type} value={day[k]||""} onChange={e=>{ const days=(trip.days||[]).map((d,i)=>i===di?{...d,[k]:e.target.value}:d); setTrips(p=>p.map(t=>t.id===trip.id?{...t,days}:t)); }} style={{ ...inp, fontSize:12, padding:"6px 8px" }}/>
+             </div>
+            ))}
+           </div>
+          </div>
+         ))}
+         {(trip.days||[]).length > 0 && <button onClick={()=>saveDay(trip, trip.days)} style={{ background:"#1A6B8A", color:"#fff", border:"none", borderRadius:7, padding:"8px 18px", fontSize:12, fontWeight:600, cursor:"pointer", marginTop:4 }}>💾 Save Days</button>}
+        </div>
+
+        {/* Post update */}
+        <div style={{ marginBottom:16 }}>
+         <div style={{ fontSize:12, fontWeight:700, color:"#64748B", textTransform:"uppercase", letterSpacing:.5, marginBottom:8 }}>Post Update to Customer</div>
+         <div style={{ display:"flex", gap:8, marginBottom:8 }}>
+          {updTypeOpts.map(([v,l])=>(
+           <button key={v} onClick={()=>setUpdateMsg(p=>({...p,[trip.id]:{...(p[trip.id]||{}),update_type:v}}))} style={{ background:updMsgState.update_type===v?updTypeBg(v):"#F1F5F9", color:updMsgState.update_type===v?updTypeColor(v):"#64748B", border:`1px solid ${updMsgState.update_type===v?updTypeColor(v)+"44":"#E2E8F0"}`, borderRadius:6, padding:"4px 10px", fontSize:11, cursor:"pointer", fontWeight:updMsgState.update_type===v?700:400 }}>{l}</button>
+          ))}
+         </div>
+         <div style={{ display:"flex", gap:8 }}>
+          <textarea value={updMsgState.message} onChange={e=>setUpdateMsg(p=>({...p,[trip.id]:{...(p[trip.id]||{}),message:e.target.value}}))} placeholder="Type a message, reminder, or flight info for the customer…" rows={2} style={{ ...inp, flex:1, resize:"none", lineHeight:1.5 }}/>
+          <button onClick={()=>postUpdate(trip.id)} disabled={postingUpd[trip.id]||!updMsgState.message?.trim()} style={{ background:"#1A6B8A", color:"#fff", border:"none", borderRadius:8, padding:"8px 16px", fontSize:12, fontWeight:600, cursor:"pointer", alignSelf:"flex-start", opacity:postingUpd[trip.id]?.6:1 }}>Post</button>
+         </div>
+        </div>
+
+        {/* Updates history */}
+        {(trip.updates||[]).length > 0 && (
+         <div>
+          <div style={{ fontSize:12, fontWeight:700, color:"#64748B", textTransform:"uppercase", letterSpacing:.5, marginBottom:8 }}>Posted Updates</div>
+          {[...(trip.updates||[])].reverse().map(u => (
+           <div key={u.id} style={{ background:updTypeBg(u.update_type), border:`1px solid ${updTypeColor(u.update_type)}33`, borderRadius:8, padding:"10px 12px", marginBottom:6, display:"flex", gap:10, alignItems:"flex-start" }}>
+            <div style={{ flex:1 }}>
+             <div style={{ fontSize:12, color:updTypeColor(u.update_type), fontWeight:600, marginBottom:3 }}>{updTypeOpts.find(x=>x[0]===u.update_type)?.[1]||"Update"} · {new Date(u.created_at).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div>
+             <div style={{ fontSize:13, color:"#1E293B", lineHeight:1.6 }}>{u.message}</div>
+            </div>
+            <button onClick={()=>deleteUpdate(trip.id, u.id)} style={{ background:"none", border:"none", color:"#EF4444", cursor:"pointer", fontSize:14, flexShrink:0, padding:0 }}>🗑</button>
+           </div>
+          ))}
+         </div>
+        )}
+       </div>
+      )}
+     </div>
+    );
+   })}
+  </div>
+ );
+}
+
 // ─── AUTH SHELL ───────────────────────────────────────────────────────────────
 export default function App() {
  const [authUser, setAuthUser] = useState(() => {
@@ -12084,7 +13188,7 @@ export default function App() {
   if (!token) { setAuthChecked(true); return; }
   const base = `${window.location.protocol}//${window.location.hostname}`;
   const tryUrl = (url) => fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-  tryUrl("/api/auth/me").catch(() => tryUrl(`${base}:3002/api/auth/me`))
+  tryUrl("/api/auth/me").catch(() => tryUrl(`${base}:5000/api/auth/me`))
    .then(r => r.ok ? r.json() : null)
    .then(user => {
     if (user?.id) { setAuthUser(user); localStorage.setItem("sfn_auth_user", JSON.stringify(user)); }

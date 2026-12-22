@@ -5,7 +5,7 @@ module.exports = function (app) {
   app.use(
     "/api",
     createProxyMiddleware({
-      target: "http://localhost:3002",
+      target: "http://localhost:5000",
       changeOrigin: true,
       proxyTimeout: 300000,  // 5 minutes
       timeout: 300000,

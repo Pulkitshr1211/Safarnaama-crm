@@ -43,7 +43,7 @@ const MAX_DOCS_PER_LEAD = 20;  // max files stored per lead
 // multer buffer limit set to the larger of the two (documents win)
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_DOC_FILE_MB * 1024 * 1024 } });
 // ─── CONFIG ───────────────────────────────────────────────────────────────────
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 5000;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY; // service_role key
 const SENDGRID_KEY = process.env.SENDGRID_API_KEY;
@@ -194,6 +194,8 @@ const AUTH_SKIP = new Set(["/api/auth/login", "/api/auth/forgot-password", "/api
 app.use((req, res, next) => {
  if (!req.path.startsWith("/api/")) return next();
  if (AUTH_SKIP.has(req.path)) return next();
+ if (req.path.startsWith("/api/public/")) return next();
+ if (req.path.startsWith("/api/portal/") && !req.path.startsWith("/api/portal/admin")) return next();
  if (req.path.startsWith("/webhook/")) return next();
  // Temp-hosted images are fetched by email clients with no auth token
  if (req.method === "GET" && req.path.startsWith("/api/temp-img/")) return next();
@@ -608,6 +610,630 @@ app.get("/", (req, res) => {
     `<p>Try your frontend at <code>http://localhost:3000</code> (React dev) or the API at <code>http://localhost:${PORT}</code></p>` +
     `</body></html>`);
 });
+// ────────────────────────────────────────────────────────────────────────────
+// PUBLIC WEBSITE + PORTAL  (all data lives in Supabase)
+// ────────────────────────────────────────────────────────────────────────────
+// Tables required (run once in Supabase SQL editor):
+//
+//  CREATE TABLE IF NOT EXISTS website_config (
+//    key TEXT PRIMARY KEY,
+//    value TEXT,
+//    updated_at TIMESTAMPTZ DEFAULT now()
+//  );
+//  CREATE TABLE IF NOT EXISTS website_packages (
+//    id TEXT PRIMARY KEY,
+//    title TEXT, dest TEXT, price NUMERIC, nights INT, cat TEXT,
+//    badge TEXT, img TEXT, description TEXT, curr TEXT DEFAULT 'INR',
+//    highlights JSONB DEFAULT '[]', days JSONB DEFAULT '[]',
+//    hotels JSONB DEFAULT '[]', inclusions JSONB DEFAULT '[]',
+//    exclusions JSONB DEFAULT '[]',
+//    active BOOLEAN DEFAULT true, featured BOOLEAN DEFAULT false,
+//    created_at TIMESTAMPTZ DEFAULT now(), updated_at TIMESTAMPTZ DEFAULT now()
+//  );
+//  CREATE TABLE IF NOT EXISTS portal_customers (
+//    id TEXT PRIMARY KEY,
+//    name TEXT, email TEXT UNIQUE, phone TEXT,
+//    password_hash TEXT, lead_id TEXT,
+//    active BOOLEAN DEFAULT true,
+//    created_at TIMESTAMPTZ DEFAULT now()
+//  );
+//  CREATE TABLE IF NOT EXISTS portal_tickets (
+//    id TEXT PRIMARY KEY,
+//    customer_id TEXT, customer_name TEXT, lead_id TEXT,
+//    subject TEXT, description TEXT,
+//    priority TEXT DEFAULT 'medium', status TEXT DEFAULT 'open',
+//    created_at TIMESTAMPTZ DEFAULT now(), closed_at TIMESTAMPTZ,
+//    updated_at TIMESTAMPTZ
+//  );
+//
+// Also disable RLS on all four tables (they're accessed via service_role key):
+//  ALTER TABLE website_config    DISABLE ROW LEVEL SECURITY;
+//  ALTER TABLE website_packages  DISABLE ROW LEVEL SECURITY;
+//  ALTER TABLE portal_customers  DISABLE ROW LEVEL SECURITY;
+//  ALTER TABLE portal_tickets    DISABLE ROW LEVEL SECURITY;
+// ────────────────────────────────────────────────────────────────────────────
+
+// Thin helper — returns [] / {} on error so callers stay clean
+async function sbQuery(fn) {
+  try { const r = await fn(); return r.data || (Array.isArray(r.data) ? [] : null); }
+  catch (e) { console.error("sbQuery:", e.message); return null; }
+}
+
+// Portal JWT (30-day tokens)
+const PORTAL_SECRET = process.env.PORTAL_SECRET || "sfn_portal_jwt_2025";
+function b64u(s) { return Buffer.from(s).toString("base64").replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,""); }
+function db64u(s) { return Buffer.from(s.replace(/-/g,"+").replace(/_/g,"/"), "base64").toString(); }
+function signPortalToken(id) {
+  const pay = b64u(JSON.stringify({ sub: id, exp: Math.floor(Date.now()/1000) + 86400*30 }));
+  const sig = crypto.createHmac("sha256", PORTAL_SECRET).update(pay).digest("base64").replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"");
+  return `${pay}.${sig}`;
+}
+function verifyPortalToken(tok) {
+  const [pay, sig] = (tok||"").split(".");
+  if (!pay || !sig) return null;
+  const exp = crypto.createHmac("sha256", PORTAL_SECRET).update(pay).digest("base64").replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"");
+  if (sig !== exp) return null;
+  try { const p = JSON.parse(db64u(pay)); return p.exp > Date.now()/1000 ? p.sub : null; } catch { return null; }
+}
+function hashPwd(pwd) { return crypto.pbkdf2Sync(pwd, PORTAL_SECRET, 10000, 32, "sha256").toString("hex"); }
+function checkPwd(pwd, hash) { return hashPwd(pwd) === hash; }
+function portalAuth(req, res, next) {
+  const id = verifyPortalToken((req.headers.authorization||"").replace("Bearer ",""));
+  if (!id) return res.status(401).json({ error: "Portal login required" });
+  req.customerId = id;
+  next();
+}
+
+app.get("/api/public/theme", async (req, res) => {
+  try {
+    const { data } = await supabase.from("website_config").select("value").eq("key","theme").single();
+    res.json({ theme: data?.value || "voyage" });
+  } catch { res.json({ theme: "voyage" }); }
+});
+
+app.post("/api/public/theme", async (req, res) => {
+  const { theme } = req.body;
+  if (!["voyage","trek","luxe"].includes(theme)) return res.status(400).json({ error: "Invalid theme" });
+  try {
+    await supabase.from("website_config").upsert({ key:"theme", value:theme, updated_at: new Date().toISOString() }, { onConflict:"key" });
+    res.json({ ok: true, theme });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get("/api/public/website-data", async (req, res) => {
+  try {
+    const { data } = await supabase.from("website_packages").select("*").eq("active",true).order("created_at",{ascending:false});
+    res.json({ packages: data || [] });
+  } catch { res.json({ packages: [] }); }
+});
+
+app.post("/api/public/enquiry", async (req, res) => {
+  try {
+    const { name, phone, email, destination, pax, date, budget, source, notes } = req.body;
+    const lead = {
+      client_name: name || "Website Enquiry",
+      phone: phone || "",
+      email: email || "",
+      destination: destination || "",
+      pax: Number(pax) || 1,
+      travel_date: date || null,
+      budget: budget || "",
+      source: source || "Website",
+      notes: notes || "",
+      status: "New",
+      created_at: new Date().toISOString(),
+    };
+    const { error } = await supabase.from("leads").insert([lead]);
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// WEBSITE PACKAGES (CRM admin — requires auth)
+// ────────────────────────────────────────────────────────────────────────────
+app.get("/api/website-packages", async (req, res) => {
+  try {
+    const { data, error } = await supabase.from("website_packages").select("*").order("created_at",{ascending:false});
+    if (error) throw error;
+    res.json(data || []);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/website-packages", async (req, res) => {
+  try {
+    const pkg = { ...req.body, id: `p${Date.now()}`, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    const { data, error } = await supabase.from("website_packages").insert(pkg).select().single();
+    if (error) throw error;
+    res.json(data);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.put("/api/website-packages/:id", async (req, res) => {
+  try {
+    const updates = { ...req.body, updated_at: new Date().toISOString() };
+    delete updates.id;
+    const { data, error } = await supabase.from("website_packages").update(updates).eq("id", req.params.id).select().single();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ error: "Not found" });
+    res.json(data);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete("/api/website-packages/:id", async (req, res) => {
+  try {
+    const { error } = await supabase.from("website_packages").delete().eq("id", req.params.id);
+    if (error) throw error;
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// CUSTOMER PORTAL
+// ────────────────────────────────────────────────────────────────────────────
+app.post("/api/portal/register", async (req, res) => {
+  const { name, email, phone, password } = req.body;
+  if (!email || !password) return res.status(400).json({ error: "Email and password required" });
+  try {
+    const { data: existing } = await supabase.from("portal_customers").select("id").eq("email", email.toLowerCase()).single();
+    if (existing) return res.status(400).json({ error: "Account already exists with this email" });
+  } catch {}
+  let lead_id = null;
+  try {
+    const orParts = [`email.eq.${email}`];
+    if (phone) orParts.push(`phone.eq.${phone}`);
+    const { data } = await supabase.from("leads").select("id").or(orParts.join(",")).limit(1);
+    lead_id = data?.[0]?.id || null;
+    if (!lead_id) {
+      const { data: ins } = await supabase.from("leads").insert({ name: name||email.split("@")[0], email, phone: phone||"", source:"Portal Self-Registration", status:"New", created_at: new Date().toISOString() }).select("id").single();
+      if (ins?.id) lead_id = ins.id;
+    }
+  } catch (e) { console.error("Portal register lead:", e.message); }
+  const customer = { id: `cust_${Date.now()}`, name: name||email.split("@")[0], email: email.toLowerCase(), phone: phone||"", password_hash: hashPwd(password), lead_id, created_at: new Date().toISOString(), active: true };
+  try {
+    await supabase.from("portal_customers").insert(customer);
+  } catch (e) { return res.status(500).json({ error: "Could not create account: " + e.message }); }
+  const { password_hash, ...safe } = customer;
+  res.json({ ok: true, token: signPortalToken(customer.id), customer: safe });
+});
+
+app.post("/api/portal/login", async (req, res) => {
+  const { email, password } = req.body;
+  try {
+    const { data: c } = await supabase.from("portal_customers").select("*").eq("email", (email||"").toLowerCase()).single();
+    if (!c || !checkPwd(password, c.password_hash)) return res.status(401).json({ error: "Invalid email or password" });
+    if (!c.active) return res.status(403).json({ error: "Account disabled" });
+    const { password_hash, ...safe } = c;
+    res.json({ ok: true, token: signPortalToken(c.id), customer: safe });
+  } catch { res.status(401).json({ error: "Invalid email or password" }); }
+});
+
+// In-memory OTP store: { email -> { code, expires } }
+const portalResetCodes = new Map();
+
+app.post("/api/portal/forgot-password", async (req, res) => {
+  const { email } = req.body;
+  if (!email) return res.status(400).json({ error: "Email is required" });
+  try {
+    const { data: c } = await supabase.from("portal_customers").select("id,name,email").eq("email", email.toLowerCase()).single();
+    if (!c) return res.json({ ok: true }); // don't reveal if email exists
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    portalResetCodes.set(email.toLowerCase(), { code, expires: Date.now() + 15 * 60 * 1000 });
+    console.log(`[forgot-password] OTP for ${email}: ${code}`); // visible in backend console
+    try {
+      await sendCrmEmail(c.email, "Your Safarnaama Password Reset Code",
+        `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">
+          <h2 style="color:#1A6B8A;margin-bottom:8px">Password Reset</h2>
+          <p style="color:#475569">Hi ${c.name || "there"},</p>
+          <p style="color:#475569">Use the code below to reset your Safarnaama portal password. It expires in <strong>15 minutes</strong>.</p>
+          <div style="background:#F0F9FF;border:1px solid #BAE6FD;border-radius:10px;padding:24px;text-align:center;margin:24px 0">
+            <div style="font-size:11px;color:#0369A1;font-weight:600;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Your Reset Code</div>
+            <div style="font-size:36px;font-weight:700;color:#0C4A6E;letter-spacing:6px">${code}</div>
+          </div>
+          <p style="color:#94A3B8;font-size:12px">If you did not request this, ignore this email.</p>
+        </div>`
+      );
+      res.json({ ok: true });
+    } catch (emailErr) {
+      console.error("[forgot-password] email send failed:", emailErr.message);
+      // Return the code directly so user isn't blocked when email isn't configured
+      res.json({ ok: true, email_error: emailErr.message, code_fallback: code });
+    }
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/portal/reset-password-verify", async (req, res) => {
+  const { email, code, new_password } = req.body;
+  if (!email || !code || !new_password) return res.status(400).json({ error: "Email, code and new password are required" });
+  if (new_password.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters" });
+  const entry = portalResetCodes.get(email.toLowerCase());
+  if (!entry) return res.status(400).json({ error: "No reset code found. Please request a new one." });
+  if (Date.now() > entry.expires) { portalResetCodes.delete(email.toLowerCase()); return res.status(400).json({ error: "Reset code has expired. Please request a new one." }); }
+  if (entry.code !== String(code).trim()) return res.status(400).json({ error: "Incorrect code. Please check your email and try again." });
+  try {
+    const { error } = await supabase.from("portal_customers").update({ password_hash: hashPwd(new_password), must_reset_password: false }).eq("email", email.toLowerCase());
+    if (error) throw error;
+    portalResetCodes.delete(email.toLowerCase());
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/portal/change-password", portalAuth, async (req, res) => {
+  const { new_password } = req.body;
+  if (!new_password || new_password.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters" });
+  try {
+    const { error } = await supabase.from("portal_customers").update({ password_hash: hashPwd(new_password), must_reset_password: false }).eq("id", req.customerId);
+    if (error) throw error;
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get("/api/portal/me", portalAuth, async (req, res) => {
+  try {
+    const { data: c } = await supabase.from("portal_customers").select("*").eq("id", req.customerId).single();
+    if (!c) return res.status(404).json({ error: "Account not found" });
+    const { password_hash, ...safe } = c;
+    res.json(safe);
+  } catch { res.status(404).json({ error: "Account not found" }); }
+});
+
+// ── Debug: check portal customer linkage
+app.get("/api/portal/debug-link", portalAuth, async (req, res) => {
+  const { data: c, error: ce } = await supabase.from("portal_customers").select("id,name,email,lead_id").eq("id", req.customerId).single();
+  if (ce || !c) return res.json({ customer_id: req.customerId, error: ce?.message || "Customer not found" });
+  const leadId = await resolvePortalLeadId(req.customerId);
+  const { count: invCount } = await supabase.from("invoices").select("*",{count:"exact",head:true}).eq("lead_id", leadId);
+  const { count: vchCount } = await supabase.from("vouchers").select("*",{count:"exact",head:true}).eq("lead_id", leadId);
+  const { count: itinCount } = await supabase.from("itineraries").select("*",{count:"exact",head:true}).eq("lead_id", leadId);
+  const { count: tripCount } = await supabase.from("portal_trips").select("*",{count:"exact",head:true}).eq("customer_id", req.customerId);
+  res.json({ customer: c, resolved_lead_id: leadId, counts: { invoices: invCount, vouchers: vchCount, itineraries: itinCount, trips: tripCount } });
+});
+
+// Helper: resolve lead_id for a portal customer — uses stored lead_id or falls back to email match
+async function resolvePortalLeadId(customerId) {
+  const { data: c } = await supabase.from("portal_customers").select("lead_id,email").eq("id", customerId).single();
+  if (!c) return null;
+  if (c.lead_id) return c.lead_id;
+  // Fallback: find lead by matching email
+  const { data: leads } = await supabase.from("leads").select("id").eq("email", c.email).order("created_at", { ascending: false }).limit(1);
+  const fallbackId = leads?.[0]?.id || null;
+  if (fallbackId) {
+    // Auto-link so future requests don't need fallback
+    await supabase.from("portal_customers").update({ lead_id: fallbackId }).eq("id", customerId);
+    console.log(`[portal] auto-linked customer ${customerId} → lead ${fallbackId} via email ${c.email}`);
+  }
+  return fallbackId;
+}
+
+app.get("/api/portal/invoices", portalAuth, async (req, res) => {
+  try {
+    const leadId = await resolvePortalLeadId(req.customerId);
+    if (!leadId) { console.warn("[portal/invoices] no lead found for customer:", req.customerId); return res.json([]); }
+    const [{ data, error }, { data: lead }] = await Promise.all([
+      supabase.from("invoices").select("*").eq("lead_id", leadId).order("created_at",{ascending:false}),
+      supabase.from("leads").select("travel_date,end_date,destination").eq("id", leadId).single(),
+    ]);
+    if (error) { console.error("[portal/invoices] query:", error.message); return res.json([]); }
+    // Fill missing fields from lead so edits to lead immediately reflect
+    const filled = (data||[]).map(inv => ({
+      ...inv,
+      travel_date:  inv.travel_date  || lead?.travel_date || null,
+      return_date:  inv.return_date  || lead?.end_date    || null,
+      destination:  inv.destination  || lead?.destination || null,
+    }));
+    res.json(filled);
+  } catch (e) { console.error("[portal/invoices]", e.message); res.json([]); }
+});
+
+app.get("/api/portal/vouchers", portalAuth, async (req, res) => {
+  try {
+    const leadId = await resolvePortalLeadId(req.customerId);
+    if (!leadId) { console.warn("[portal/vouchers] no lead found for customer:", req.customerId); return res.json([]); }
+    const [{ data, error }, { data: lead }] = await Promise.all([
+      supabase.from("vouchers").select("*").eq("lead_id", leadId).order("created_at",{ascending:false}),
+      supabase.from("leads").select("travel_date,end_date,destination").eq("id", leadId).single(),
+    ]);
+    if (error) { console.error("[portal/vouchers] query:", error.message); return res.json([]); }
+    // Fill missing travel/return dates — check hotel_stays[0] first, then lead
+    const filled = (data||[]).map(v => {
+      const hs0 = Array.isArray(v.hotel_stays) && v.hotel_stays.length ? v.hotel_stays[0] : null;
+      return {
+        ...v,
+        travel_date: v.travel_date || hs0?.check_in  || lead?.travel_date || null,
+        return_date: v.return_date || hs0?.check_out || lead?.end_date    || null,
+        destination: v.destination || lead?.destination || null,
+      };
+    });
+    res.json(filled);
+  } catch (e) { console.error("[portal/vouchers]", e.message); res.json([]); }
+});
+
+app.get("/api/portal/packages", portalAuth, async (req, res) => {
+  try {
+    const leadId = await resolvePortalLeadId(req.customerId);
+    if (!leadId) { console.warn("[portal/packages] no lead found for customer:", req.customerId); return res.json([]); }
+    const { data, error } = await supabase.from("itineraries").select("id,title,generated_html,days,hotels,cover_image_url,destination,created_at").eq("lead_id", leadId).order("created_at",{ascending:false});
+    if (error) { console.error("[portal/packages] query:", error.message); return res.json([]); }
+    res.json(data||[]);
+  } catch (e) { console.error("[portal/packages]", e.message); res.json([]); }
+});
+
+app.get("/api/portal/trip", portalAuth, async (req, res) => {
+  try {
+    const { data: trip, error } = await supabase.from("portal_trips").select("*").eq("customer_id", req.customerId).eq("is_active", true).order("created_at",{ascending:false}).limit(1).maybeSingle();
+    if (error) { console.error("[portal/trip] trip query:", error.message); return res.json(null); }
+    if (!trip) return res.json(null);
+    // Load updates separately — if table missing, still return trip
+    let updates = [];
+    try {
+      const { data: upd } = await supabase.from("portal_trip_updates").select("*").eq("trip_id", trip.id).order("created_at",{ascending:true});
+      updates = upd || [];
+    } catch (e) { console.warn("[portal/trip] updates query:", e.message); }
+    res.json({ ...trip, updates });
+  } catch (e) { console.error("[portal/trip]", e.message); res.json(null); }
+});
+
+// ── Admin trip management
+app.get("/api/portal/admin/trips", async (req, res) => {
+  try {
+    const { data } = await supabase.from("portal_trips").select("*").order("created_at",{ascending:false});
+    res.json(data||[]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/portal/admin/trips", async (req, res) => {
+  try {
+    const { customer_id, lead_id, title, destination, start_date, end_date, days } = req.body;
+    if (!customer_id) return res.status(400).json({ error: "customer_id required" });
+    const trip = { id: `trip_${Date.now()}`, customer_id, lead_id:lead_id||null, title:title||"My Trip", destination:destination||"", start_date:start_date||"", end_date:end_date||"", is_active:false, days:days||[], created_at:new Date().toISOString(), updated_at:new Date().toISOString() };
+    const { data, error } = await supabase.from("portal_trips").insert(trip).select().single();
+    if (error) throw error;
+    res.json(data||trip);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.put("/api/portal/admin/trips/:id", async (req, res) => {
+  try {
+    const { password, ...updates } = req.body;
+    updates.updated_at = new Date().toISOString();
+    const { data, error } = await supabase.from("portal_trips").update(updates).eq("id", req.params.id).select().single();
+    if (error) throw error;
+    res.json(data);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch("/api/portal/admin/trips/:id/activate", async (req, res) => {
+  try {
+    const { is_active } = req.body;
+    const { data, error } = await supabase.from("portal_trips").update({ is_active: !!is_active, updated_at: new Date().toISOString() }).eq("id", req.params.id).select().single();
+    if (error) throw error;
+    res.json(data);
+    // Send email to customer when trip is activated
+    if (is_active && data?.customer_id) {
+      try {
+        const { data: cust } = await supabase.from("portal_customers").select("name,email").eq("id", data.customer_id).single();
+        if (cust?.email) {
+          await sendCrmEmail(cust.email, `Your trip is confirmed — ${data.title || data.destination || "Safarnaama"}`,
+            `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px">
+              <h2 style="color:#1A6B8A;margin-bottom:8px">✈️ Your Trip is Confirmed!</h2>
+              <p style="color:#475569">Hi ${cust.name || "there"},</p>
+              <p style="color:#475569">Great news! Your trip <strong>${data.title || data.destination || ""}</strong> has been confirmed and is now live in your travel portal.</p>
+              ${data.start_date ? `<p style="color:#475569">📅 <strong>Departure:</strong> ${data.start_date}${data.end_date ? ` &nbsp;→&nbsp; ${data.end_date}` : ""}</p>` : ""}
+              <div style="background:#F0F9FF;border:1px solid #BAE6FD;border-radius:10px;padding:20px;margin:24px 0;text-align:center">
+                <p style="color:#0369A1;font-weight:600;margin:0 0 12px">Log in to your portal to view your day-wise itinerary, transport details, and live updates from our team.</p>
+                <a href="${process.env.FRONTEND_URL||"http://localhost:3001"}" style="background:#1A6B8A;color:#fff;text-decoration:none;border-radius:8px;padding:10px 24px;font-weight:700;display:inline-block">View My Trip →</a>
+              </div>
+              <p style="color:#94A3B8;font-size:12px">— Team Safarnaama Holidays</p>
+            </div>`
+          );
+        }
+      } catch (e) { console.warn("[trip activate email]", e.message); }
+    }
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get("/api/portal/admin/trips/:id/updates", async (req, res) => {
+  try {
+    const { data } = await supabase.from("portal_trip_updates").select("*").eq("trip_id", req.params.id).order("created_at",{ascending:true});
+    res.json(data||[]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/portal/admin/trips/:id/updates", async (req, res) => {
+  try {
+    const { message, update_type, author_name } = req.body;
+    if (!message?.trim()) return res.status(400).json({ error: "message required" });
+    const upd = { id:`upd_${Date.now()}`, trip_id:req.params.id, message:message.trim(), update_type:update_type||"info", author_name:author_name||"Team Safarnaama", created_at:new Date().toISOString() };
+    const { data, error } = await supabase.from("portal_trip_updates").insert(upd).select().single();
+    if (error) throw error;
+    res.json(data||upd);
+    // Send email notification to customer
+    try {
+      const { data: trip } = await supabase.from("portal_trips").select("title,destination,customer_id").eq("id", req.params.id).single();
+      if (trip?.customer_id) {
+        const { data: cust } = await supabase.from("portal_customers").select("name,email").eq("id", trip.customer_id).single();
+        if (cust?.email) {
+          const typeLabel = { flight:"✈️ Flight Info", reminder:"⏰ Reminder", important:"❗ Important Update", info:"ℹ️ Trip Update" }[update_type] || "💬 Trip Update";
+          const typeBg   = { flight:"#EFF6FF", reminder:"#FFF7ED", important:"#FEF2F2", info:"#F0FDF4" }[update_type] || "#F8FAFC";
+          const typeClr  = { flight:"#1D4ED8", reminder:"#C2410C", important:"#DC2626", info:"#15803D" }[update_type] || "#475569";
+          await sendCrmEmail(cust.email, `${typeLabel} — ${trip.title || trip.destination || "Your Trip"}`,
+            `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px">
+              <h2 style="color:#1A6B8A;margin-bottom:8px">New Update on Your Trip</h2>
+              <p style="color:#475569">Hi ${cust.name || "there"},</p>
+              <p style="color:#475569">Your travel team has posted a new update on your trip <strong>${trip.title || trip.destination || ""}</strong>:</p>
+              <div style="background:${typeBg};border-left:4px solid ${typeClr};border-radius:8px;padding:16px 20px;margin:20px 0">
+                <div style="font-size:11px;color:${typeClr};font-weight:700;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">${typeLabel}</div>
+                <div style="color:#1E293B;font-size:15px;line-height:1.7">${(upd.message||"").replace(/\n/g,"<br/>")}</div>
+                <div style="font-size:12px;color:#94A3B8;margin-top:10px">— ${upd.author_name}</div>
+              </div>
+              <div style="text-align:center;margin:24px 0">
+                <a href="${process.env.FRONTEND_URL||"http://localhost:3001"}" style="background:#1A6B8A;color:#fff;text-decoration:none;border-radius:8px;padding:10px 24px;font-weight:700;display:inline-block">View Full Trip Details →</a>
+              </div>
+              <p style="color:#94A3B8;font-size:12px">— Team Safarnaama Holidays</p>
+            </div>`
+          );
+        }
+      }
+    } catch (e) { console.warn("[trip update email]", e.message); }
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete("/api/portal/admin/trips/:id/updates/:uid", async (req, res) => {
+  try {
+    await supabase.from("portal_trip_updates").delete().eq("id", req.params.uid).eq("trip_id", req.params.id);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get("/api/portal/support", portalAuth, async (req, res) => {
+  try {
+    const { data } = await supabase.from("portal_tickets").select("*").eq("customer_id", req.customerId).order("created_at",{ascending:false});
+    res.json(data||[]);
+  } catch { res.json([]); }
+});
+
+app.post("/api/portal/support", portalAuth, async (req, res) => {
+  const { subject, description, priority = "medium" } = req.body;
+  if (!subject) return res.status(400).json({ error: "Subject required" });
+  try {
+    const { data: c } = await supabase.from("portal_customers").select("name,lead_id").eq("id", req.customerId).single();
+    const ticket = { id: `tick_${Date.now()}`, customer_id: req.customerId, customer_name: c?.name||"Customer", lead_id: c?.lead_id||null, subject, description: description||"", priority, status: "open", created_at: new Date().toISOString() };
+    const { data: saved, error } = await supabase.from("portal_tickets").insert(ticket).select().single();
+    if (error) throw error;
+    if (c?.lead_id) {
+      try {
+        const { data: leadRows } = await supabase.from("leads").select("assigned_to,tenant_id").eq("id", c.lead_id).limit(1);
+        const lead = leadRows?.[0];
+        const priorityLabel = priority === "high" ? "High" : priority === "low" ? "Low" : "Medium";
+        await supabase.from("tasks").insert({ id: `T${Date.now()}`, title:`[Portal] ${subject}`, description: description||"", priority: priorityLabel, status:"Open", lead_id: c.lead_id, assigned_to: lead?.assigned_to||null, source:"portal", ticket_id: ticket.id, due_date:null, created_at: new Date().toISOString(), tenant_id: lead?.tenant_id||null });
+      } catch (e) { console.error("Portal task create:", e.message); }
+    }
+    res.json(saved || ticket);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch("/api/portal/support/:id/close", portalAuth, async (req, res) => {
+  try {
+    const { data, error } = await supabase.from("portal_tickets").update({ status:"closed", closed_at: new Date().toISOString() }).eq("id", req.params.id).eq("customer_id", req.customerId).select().single();
+    if (error || !data) return res.status(404).json({ error: "Ticket not found" });
+    res.json(data);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Ticket comments — portal (customer can read/write own ticket comments)
+app.get("/api/portal/support/:id/comments", portalAuth, async (req, res) => {
+  try {
+    // Verify ticket belongs to this customer
+    const { data: ticket } = await supabase.from("portal_tickets").select("id").eq("id", req.params.id).eq("customer_id", req.customerId).single();
+    if (!ticket) return res.status(403).json({ error: "Ticket not found" });
+    const { data } = await supabase.from("portal_ticket_comments").select("*").eq("ticket_id", req.params.id).order("created_at", { ascending: true });
+    res.json(data || []);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/portal/support/:id/comments", portalAuth, async (req, res) => {
+  const { message } = req.body;
+  if (!message?.trim()) return res.status(400).json({ error: "Message required" });
+  try {
+    const { data: ticket } = await supabase.from("portal_tickets").select("id,customer_name").eq("id", req.params.id).eq("customer_id", req.customerId).single();
+    if (!ticket) return res.status(403).json({ error: "Ticket not found" });
+    const comment = { id: `c${Date.now()}`, ticket_id: req.params.id, author_name: ticket.customer_name || "Customer", author_type: "customer", message: message.trim(), created_at: new Date().toISOString() };
+    const { data, error } = await supabase.from("portal_ticket_comments").insert(comment).select().single();
+    if (error) throw error;
+    res.json(data || comment);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Ticket comments — admin (CRM agent can read/write any ticket)
+app.get("/api/portal/admin/tickets/:id/comments", async (req, res) => {
+  try {
+    const { data } = await supabase.from("portal_ticket_comments").select("*").eq("ticket_id", req.params.id).order("created_at", { ascending: true });
+    res.json(data || []);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/portal/admin/tickets/:id/comments", async (req, res) => {
+  const { message, author_name } = req.body;
+  if (!message?.trim()) return res.status(400).json({ error: "Message required" });
+  try {
+    const comment = { id: `c${Date.now()}`, ticket_id: req.params.id, author_name: author_name || "Support Agent", author_type: "agent", message: message.trim(), created_at: new Date().toISOString() };
+    const { data, error } = await supabase.from("portal_ticket_comments").insert(comment).select().single();
+    if (error) throw error;
+    res.json(data || comment);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Admin portal management (CRM auth required)
+app.get("/api/portal/admin/customers", async (req, res) => {
+  try {
+    const { data, error } = await supabase.from("portal_customers").select("id,name,email,phone,lead_id,active,created_at").order("created_at",{ascending:false});
+    if (error) throw error;
+    res.json(data||[]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/portal/admin/customers", async (req, res) => {
+  const { name, email, phone, lead_id, temp_password } = req.body;
+  if (!email) return res.status(400).json({ error: "Email required" });
+  try {
+    const { data: existing } = await supabase.from("portal_customers").select("id,name,email").eq("email", email.toLowerCase()).single();
+    if (existing) {
+      if (lead_id) await supabase.from("portal_customers").update({ lead_id }).eq("id", existing.id);
+      return res.json({ ok: true, existing: true, customer: existing });
+    }
+    const pwd = temp_password || ("Sfn@" + Math.random().toString(36).slice(2,7).toUpperCase());
+    const c = { id: `cust_${Date.now()}`, name: name||email.split("@")[0], email: email.toLowerCase(), phone: phone||"", password_hash: hashPwd(pwd), lead_id: lead_id||null, must_reset_password: true, created_at: new Date().toISOString(), active: true };
+    let { error } = await supabase.from("portal_customers").insert(c);
+    if (error && (error.message?.includes("must_reset_password") || error.code === "42703")) {
+      // Column doesn't exist yet — retry without it (run supabase_setup.sql to add the column)
+      const { must_reset_password: _, ...cFallback } = c;
+      const { error: err2 } = await supabase.from("portal_customers").insert(cFallback);
+      error = err2;
+    }
+    if (error) throw error;
+    res.json({ ok: true, customer: { id: c.id, name: c.name, email: c.email, temp_password: pwd } });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch("/api/portal/admin/customers/:id", async (req, res) => {
+  try {
+    const { password, password_hash, ...rest } = req.body;
+    const updates = { ...rest };
+    if (password) updates.password_hash = hashPwd(password);
+    const { data, error } = await supabase.from("portal_customers").update(updates).eq("id", req.params.id).select("id,name,email,phone,lead_id,active,created_at").single();
+    if (error || !data) return res.status(404).json({ error: "Customer not found" });
+    res.json(data);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/portal/admin/customers/:id/reset-password", async (req, res) => {
+  try {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+    const pwd = Array.from({length:10}, () => chars[Math.floor(Math.random()*chars.length)]).join("");
+    const { error } = await supabase.from("portal_customers").update({ password_hash: hashPwd(pwd), must_reset_password: true }).eq("id", req.params.id);
+    if (error) throw error;
+    res.json({ ok: true, temp_password: pwd });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get("/api/portal/admin/tickets", async (req, res) => {
+  try {
+    const { data, error } = await supabase.from("portal_tickets").select("*").order("created_at",{ascending:false});
+    if (error) throw error;
+    res.json(data||[]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.patch("/api/portal/admin/tickets/:id", async (req, res) => {
+  try {
+    const { data, error } = await supabase.from("portal_tickets").update({ ...req.body, updated_at: new Date().toISOString() }).eq("id", req.params.id).select().single();
+    if (error || !data) return res.status(404).json({ error: "Ticket not found" });
+    res.json(data);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ────────────────────────────────────────────────────────────────────────────
 // LEADS
 // ────────────────────────────────────────────────────────────────────────────
@@ -1291,8 +1917,8 @@ GST = 5%. invoice_no format: INV-YYMMDD-XXXX`;
  notes: "50% advance to confirm booking."
  };
  }
- const invoice = { ...invoiceData, lead_id: leadId, lead_name: lead.name, destination: lead.destination, status: "Draft" };
- const { data, error } = await db.from("invoices").insert(invoice).select().single();
+ const invoice = { ...invoiceData, lead_id: leadId, lead_name: lead.name, destination: lead.destination, status: "Draft", tenant_id: req.tenantId };
+ const { data, error } = await upsertTolerant("invoices", invoice);
  if (error) return res.status(400).json({ error: error.message });
  res.status(201).json(data);
 });
@@ -1348,8 +1974,8 @@ Return ONLY JSON: { voucher_no, client_name, destination, travel_date, return_da
  emergency_contact: "+91-9999999999"
  };
  }
- const voucher = { ...voucherData, lead_id: leadId, status: "Active" };
- const { data, error } = await db.from("vouchers").insert(voucher).select().single();
+ const voucher = { ...voucherData, lead_id: leadId, status: "Active", tenant_id: req.tenantId };
+ const { data, error } = await upsertTolerant("vouchers", voucher);
  if (error) return res.status(400).json({ error: error.message });
  // Send voucher to client
  if (lead.email) {
@@ -2043,6 +2669,19 @@ app.post("/api/ai/claude", async (req, res) => {
  }
 });
 // ────────────────────────────────────────────────────────────────────────────
+// AI GENERATE — Simple free-form text generation (descriptions, summaries, etc.)
+// ────────────────────────────────────────────────────────────────────────────
+app.post("/api/ai/generate", verifyToken, async (req, res) => {
+ const { prompt, max_tokens } = req.body;
+ if (!prompt) return res.status(400).json({ error: "prompt required" });
+ try {
+  const text = await callClaude(prompt, "You are a helpful travel content writer. Write clear, engaging, professional content.", max_tokens || 500);
+  res.json({ text });
+ } catch(err) {
+  console.error("[ai/generate]", err.message);
+  res.status(500).json({ error: err.message });
+ }
+});
 // AI CHAT — Free-text assistant (invoice from chat, lead confirm, etc.)
 // ────────────────────────────────────────────────────────────────────────────
 app.post("/api/ai/chat", async (req, res) => {
@@ -4440,15 +5079,32 @@ app.delete("/api/quotes/:id", async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 // INVOICES — manual create + update + delete (supplement existing endpoints)
 // ─────────────────────────────────────────────────────────────────────────────
+
+// Upserts a row, automatically stripping unknown columns on schema error and retrying.
+// This lets localStorage-synced records with extra fields save without schema changes.
+async function upsertTolerant(table, row, conflictCol = "id") {
+ const stripped = { ...row };
+ for (let attempt = 0; attempt < 15; attempt++) {
+  const { data, error } = await supabase.from(table).upsert(stripped, { onConflict: conflictCol }).select().single();
+  if (!error) return { data };
+  const m = error.message?.match(/Could not find the '(.+?)' column/);
+  if (m) { delete stripped[m[1]]; continue; }
+  return { error };
+ }
+ return { error: { message: "Too many unknown columns — check table schema" } };
+}
+
 app.post("/api/invoices", async (req, res) => {
  const row = { ...req.body, tenant_id: req.tenantId, created_at: req.body.created_at || new Date() };
  if (!row.id) row.id = genId("INV");
- const { data, error } = await db.from("invoices").upsert(row, { onConflict: "id" }).select().single();
+ const { data, error } = await upsertTolerant("invoices", row);
  if (error) return res.status(400).json({ error: error.message });
  res.status(201).json(data);
 });
 app.patch("/api/invoices/:id", async (req, res) => {
- const { data, error } = await db.from("invoices").update(req.body).eq("id", req.params.id).eq("tenant_id", req.tenantId).select().single();
+ // Use upsertTolerant so unknown columns are stripped rather than failing silently
+ const row = { ...req.body, id: req.params.id, tenant_id: req.tenantId };
+ const { data, error } = await upsertTolerant("invoices", row);
  if (error) return res.status(400).json({ error: error.message });
  res.json(data);
 });
@@ -4463,12 +5119,13 @@ app.delete("/api/invoices/:id", async (req, res) => {
 app.post("/api/vouchers", async (req, res) => {
  const row = { ...req.body, tenant_id: req.tenantId, created_at: req.body.created_at || new Date() };
  if (!row.id) row.id = genId("VCH");
- const { data, error } = await db.from("vouchers").upsert(row, { onConflict: "id" }).select().single();
+ const { data, error } = await upsertTolerant("vouchers", row);
  if (error) return res.status(400).json({ error: error.message });
  res.status(201).json(data);
 });
 app.patch("/api/vouchers/:id", async (req, res) => {
- const { data, error } = await db.from("vouchers").update({ ...req.body, updated_at: new Date() }).eq("id", req.params.id).eq("tenant_id", req.tenantId).select().single();
+ const row = { ...req.body, id: req.params.id, tenant_id: req.tenantId, updated_at: new Date() };
+ const { data, error } = await upsertTolerant("vouchers", row);
  if (error) return res.status(400).json({ error: error.message });
  res.json(data);
 });
@@ -4646,6 +5303,50 @@ app.delete("/api/leads/documents/:docId", async (req, res) => {
  res.json({ success: true });
 });
 
+// Toggle portal visibility for a lead document (CRM agent action)
+app.patch("/api/leads/documents/:docId/portal-visible", async (req, res) => {
+ const { portal_visible, portal_label } = req.body;
+ const { data: doc } = await db.from("lead_documents").select("tenant_id").eq("id", req.params.docId).single();
+ if (!doc) return res.status(404).json({ error: "Document not found" });
+ if (doc.tenant_id && doc.tenant_id !== req.tenantId) return res.status(403).json({ error: "Forbidden" });
+ const updates = { portal_visible: !!portal_visible };
+ if (portal_label !== undefined) updates.portal_label = portal_label;
+ const { data, error } = await db.from("lead_documents").update(updates).eq("id", req.params.docId).select().single();
+ if (error) return res.status(400).json({ error: error.message });
+ res.json(data);
+});
+
+// Portal: fetch documents shared by the agent for this customer's lead
+app.get("/api/portal/documents", portalAuth, async (req, res) => {
+ try {
+  const leadId = await resolvePortalLeadId(req.customerId);
+  if (!leadId) return res.json([]);
+  const { data, error } = await db.from("lead_documents")
+   .select("id,original_name,file_name,doc_type,file_size,notes,portal_label,created_at")
+   .eq("lead_id", leadId)
+   .eq("portal_visible", true)
+   .order("created_at", { ascending: false });
+  if (error) { console.error("[portal/documents]", error.message); return res.json([]); }
+  res.json(data || []);
+ } catch (e) { console.error("[portal/documents]", e.message); res.json([]); }
+});
+
+// Portal: get a signed download URL for a shared document
+app.get("/api/portal/documents/:docId/url", portalAuth, async (req, res) => {
+ try {
+  const leadId = await resolvePortalLeadId(req.customerId);
+  if (!leadId) return res.status(403).json({ error: "No linked lead" });
+  const { data: doc } = await db.from("lead_documents")
+   .select("storage_path,file_name,file_type,lead_id,portal_visible")
+   .eq("id", req.params.docId).single();
+  if (!doc) return res.status(404).json({ error: "Document not found" });
+  if (doc.lead_id !== leadId || !doc.portal_visible) return res.status(403).json({ error: "Not shared" });
+  const { data, error } = await supabase.storage.from(LEAD_DOCS_BUCKET).createSignedUrl(doc.storage_path, 3600);
+  if (error) return res.status(400).json({ error: error.message });
+  res.json({ url: data.signedUrl, file_name: doc.file_name, file_type: doc.file_type });
+ } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // TELEPHONY — Exotel click-to-call (Option B: mobile leg)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4796,4 +5497,27 @@ app.listen(PORT, async () => {
  console.log(` Inbound webhook: POST /webhook/inbound-email\n`);
  await autoSeedAdmin();
  await ensureMediaBucket();
+ // Patch lead_id on invoices/vouchers where it is null but lead name matches a known lead
+ try {
+  const { data: leads } = await supabase.from("leads").select("id,name,email").limit(1000);
+  if (leads?.length) {
+   const nameToId = new Map(leads.map(l => [String(l.name||"").toLowerCase().trim(), l.id]));
+   const emailToId = new Map(leads.map(l => [String(l.email||"").toLowerCase().trim(), l.id]));
+   const patchNull = async (table, nameField) => {
+    try {
+     const { data: rows } = await supabase.from(table).select(`id,${nameField},lead_id`).is("lead_id", null).limit(500);
+     if (!rows?.length) return;
+     let patched = 0;
+     for (const r of rows) {
+      const nm = String(r[nameField]||"").toLowerCase().trim();
+      const lid = nameToId.get(nm) || null;
+      if (lid) { await supabase.from(table).update({ lead_id: lid }).eq("id", r.id); patched++; }
+     }
+     if (patched) console.log(` [startup] patched lead_id on ${patched} ${table} rows`);
+    } catch (e) { /* column may not exist yet */ }
+   };
+   await patchNull("invoices", "lead_name");
+   await patchNull("vouchers", "client_name");
+  }
+ } catch (e) { console.warn("[startup] lead_id patch skipped:", e.message); }
 });
