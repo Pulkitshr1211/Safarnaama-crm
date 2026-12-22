@@ -1,0 +1,47 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy to VPS via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -e
+            cd /var/www/safarnaama
+
+            echo "==> Pulling latest code..."
+            git pull origin main
+
+            echo "==> Installing backend dependencies..."
+            cd /var/www/safarnaama/backend
+            npm install --production
+
+            echo "==> Building CRM frontend..."
+            cd /var/www/safarnaama/frontend
+            npm install
+            REACT_APP_API_URL=https://api.safarnaamaholidays.com npm run build
+
+            echo "==> Building marketing website..."
+            cd /var/www/safarnaama/website
+            npm install
+            REACT_APP_API_URL=https://api.safarnaamaholidays.com npm run build
+
+            echo "==> Restarting services..."
+            pm2 restart safarnaama-api
+            pm2 restart safarnaama-crm
+            pm2 restart safarnaama-website
+
+            echo "==> Deploy complete!"
+            pm2 status
