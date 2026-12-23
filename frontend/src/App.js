@@ -329,8 +329,15 @@ const getPortalConfig = id => {
   return wls.find(w => w.id === id) || null;
  } catch { return null; }
 };
-// Builds the full launch URL for a portal
-const portalURL = id => `${window.location.origin}${window.location.pathname}?portal=${id}`;
+// Builds the full launch URL for a portal.
+// If the portal has a crm_domain set, uses that (the client's own domain).
+// Otherwise falls back to the current origin (Safarnaama's CRM domain).
+const portalURL = (id, crm_domain) => {
+ const base = crm_domain
+  ? `https://${crm_domain.replace(/^https?:\/\//, "").replace(/\/$/, "")}`
+  : `${window.location.origin}${window.location.pathname}`;
+ return `${base}?portal=${id}`;
+};
 // ─── MEDIA UPLOAD UTILITY ─────────────────────────────────────────────────────
 // Uploads a data URI (base64 image) to Supabase Storage via the backend.
 // Returns the public URL string, or null on failure.
@@ -6039,7 +6046,7 @@ const DEFAULT_WL_FORM = {
  modules:["leads","quotes","invoices","vouchers","vendors","tasks","users","roles","chat"],
  powered_by:true, status:"Active", notes:"",
  admin_name:"", admin_email:"",
- plan:"starter", features:{}, website_url:"",
+ plan:"starter", features:{}, website_url:"", crm_domain:"",
 };
 
 const WL_PLANS = [
@@ -6289,8 +6296,8 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
         })}
        </div>
        <div style={{ display:"flex",gap:7,flexWrap:"wrap" }}>
-        <Btn v="primary" s={{ fontSize:11,padding:"4px 10px",background:`linear-gradient(135deg,${wl.primary_color},${wl.accent_color})` }} icon="globe" onClick={()=>window.open(portalURL(wl.id),"_blank")}>Launch Portal</Btn>
-        <Btn v="secondary" s={{ fontSize:11,padding:"4px 10px" }} icon="copy" onClick={()=>{ navigator.clipboard?.writeText(portalURL(wl.id)).then(()=>toast$("Portal URL copied!")).catch(()=>toast$("Copy failed",true)); }}>Copy URL</Btn>
+        <Btn v="primary" s={{ fontSize:11,padding:"4px 10px",background:`linear-gradient(135deg,${wl.primary_color},${wl.accent_color})` }} icon="globe" onClick={()=>window.open(portalURL(wl.id,wl.crm_domain),"_blank")}>Launch Portal</Btn>
+        <Btn v="secondary" s={{ fontSize:11,padding:"4px 10px" }} icon="copy" onClick={()=>{ navigator.clipboard?.writeText(portalURL(wl.id,wl.crm_domain)).then(()=>toast$("Portal URL copied!")).catch(()=>toast$("Copy failed",true)); }}>Copy URL</Btn>
         <Btn v="secondary" s={{ fontSize:11,padding:"4px 10px" }} icon="search" onClick={()=>{ setPreviewPortal(wl); }}>Preview</Btn>
         <Btn v="secondary" s={{ fontSize:11,padding:"4px 10px" }} icon="download" onClick={()=>downloadConfig(wl)}>Download Config</Btn>
         <Btn v="secondary" s={{ fontSize:11,padding:"4px 10px" }} icon="copy" onClick={()=>copyEmbed(wl)}>Embed Snippet</Btn>
@@ -6360,8 +6367,8 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
       {/* Portal URL row */}
       <div style={{ background:"#FFFFFF",padding:"6px 16px",borderTop:"1px solid #E6ECF5",display:"flex",alignItems:"center",gap:8 }}>
        <Icon name="globe" size={12}/>
-       <span style={{ fontSize:10,color:"#64748B",flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap" }}>{portalURL(wl.id)}</span>
-       <button onClick={()=>{ navigator.clipboard?.writeText(portalURL(wl.id)).then(()=>toast$("URL copied!")).catch(()=>toast$("Copy failed",true)); }} style={{ background:"none",border:"none",color:"#4FC3F7",fontSize:10,cursor:"pointer",fontWeight:600,flexShrink:0 }}>Copy</button>
+       <span style={{ fontSize:10,color:wl.crm_domain?"#1A6B8A":"#64748B",flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontWeight:wl.crm_domain?600:400 }}>{portalURL(wl.id,wl.crm_domain)}</span>
+       <button onClick={()=>{ navigator.clipboard?.writeText(portalURL(wl.id,wl.crm_domain)).then(()=>toast$("URL copied!")).catch(()=>toast$("Copy failed",true)); }} style={{ background:"none",border:"none",color:"#4FC3F7",fontSize:10,cursor:"pointer",fontWeight:600,flexShrink:0 }}>Copy</button>
       </div>
      </div>
     ))}
@@ -6402,6 +6409,7 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
     <F label="Contact Phone"><Inp value={form.contact_phone} onChange={e=>setF("contact_phone",e.target.value)} placeholder="+91 9999999999"/></F>
     <F label="Agency Website"><Inp value={form.website} onChange={e=>setF("website",e.target.value)} placeholder="https://horizontravel.com"/></F>
     <F label="Deployed Website URL" title="URL of their live public website (once deployed)"><Inp value={form.website_url||""} onChange={e=>setF("website_url",e.target.value)} placeholder="https://horizontravel.com (once deployed)"/></F>
+    <F label="Client CRM Domain" title="Client's own domain for their CRM portal (e.g. crm.horizontravel.com). Once set, Launch Portal uses this domain."><Inp value={form.crm_domain||""} onChange={e=>setF("crm_domain",e.target.value)} placeholder="crm.horizontravel.com"/></F>
     <F label="Status">
      <Sel value={form.status} onChange={e=>setF("status",e.target.value)}>
       <option>Active</option><option>Draft</option><option>Inactive</option>
