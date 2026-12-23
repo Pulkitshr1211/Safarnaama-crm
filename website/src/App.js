@@ -163,7 +163,9 @@ function Navbar({page,setPage,company,portalCustomer,onPortalClick}){
     {/* Logo */}
     <button onClick={()=>setPage("home")} style={{background:"none",border:"none",cursor:"pointer",display:"flex",alignItems:"center",gap:10}}>
      {company?.logo
-      ? <img src={company.logo} alt="logo" style={{height:38,maxWidth:120,objectFit:"contain",display:"block"}}/>
+      ? <div style={{background:"#fff",borderRadius:8,padding:"4px 10px",display:"flex",alignItems:"center",boxShadow:"0 1px 4px rgba(0,0,0,.12)"}}>
+          <img src={company.logo} alt="logo" style={{height:32,maxWidth:110,objectFit:"contain",display:"block"}}/>
+        </div>
       : <><div style={{width:36,height:36,borderRadius:8,background:solid?th.primary:"rgba(255,255,255,.2)",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:th.fontD,fontSize:16,fontWeight:700,color:"#fff"}}>S</div>
           <span style={{fontFamily:th.fontD,fontSize:17,fontWeight:700,color:textCol,letterSpacing:.5}}>{company?.name||"Safarnaama"}</span></>
      }
