@@ -684,9 +684,47 @@ function portalAuth(req, res, next) {
   next();
 }
 
+// ─── PLAN → FEATURE MAP ───────────────────────────────────────────────────────
+const PLAN_FEATURES = {
+  starter:      { website: false, portal: false, ai: true,  white_label: false },
+  professional: { website: false, portal: true,  ai: true,  white_label: false },
+  growth:       { website: true,  portal: true,  ai: true,  white_label: false },
+  enterprise:   { website: true,  portal: true,  ai: true,  white_label: true  },
+};
+function tenantFeatures(tenant) {
+  const base = PLAN_FEATURES[tenant?.plan] || PLAN_FEATURES.starter;
+  return { ...base, ...(tenant?.features || {}) }; // per-tenant overrides
+}
+
+// Tenant features — CRM reads this to show/hide modules
+app.get("/api/tenant/features", async (req, res) => {
+  try {
+    const tenant = await getTenantById(req.tenantId);
+    res.json(tenantFeatures(tenant));
+  } catch { res.json(PLAN_FEATURES.starter); }
+});
+
+// Update tenant plan (master admin only)
+app.patch("/api/tenant/plan", async (req, res) => {
+  if (req.tenantId !== "safarnaama") return res.status(403).json({ error: "Master admin only" });
+  const { tenant_id, plan, features } = req.body;
+  if (!tenant_id) return res.status(400).json({ error: "tenant_id required" });
+  try {
+    const updates = {};
+    if (plan) updates.plan = plan;
+    if (features) updates.features = features;
+    const { data, error } = await supabase.from("tenants").update(updates).eq("id", tenant_id).select().single();
+    if (error) throw error;
+    _tenantCache.delete(tenant_id);
+    res.json(data);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ─── PUBLIC WEBSITE ENDPOINTS (tenant-scoped) ─────────────────────────────────
 app.get("/api/public/theme", async (req, res) => {
   try {
-    const { data } = await supabase.from("website_config").select("value").eq("key","theme").single();
+    const { data } = await supabase.from("website_config").select("value")
+      .eq("key","theme").eq("tenant_id", req.tenantId).single();
     res.json({ theme: data?.value || "voyage" });
   } catch { res.json({ theme: "voyage" }); }
 });
@@ -695,14 +733,18 @@ app.post("/api/public/theme", async (req, res) => {
   const { theme } = req.body;
   if (!["voyage","trek","luxe"].includes(theme)) return res.status(400).json({ error: "Invalid theme" });
   try {
-    await supabase.from("website_config").upsert({ key:"theme", value:theme, updated_at: new Date().toISOString() }, { onConflict:"key" });
+    await supabase.from("website_config").upsert(
+      { key:"theme", tenant_id: req.tenantId, value: theme, updated_at: new Date().toISOString() },
+      { onConflict:"key,tenant_id" }
+    );
     res.json({ ok: true, theme });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.get("/api/public/website-data", async (req, res) => {
   try {
-    const { data } = await supabase.from("website_packages").select("*").eq("active",true).order("created_at",{ascending:false});
+    const { data } = await supabase.from("website_packages").select("*")
+      .eq("tenant_id", req.tenantId).eq("active",true).order("created_at",{ascending:false});
     res.json({ packages: data || [] });
   } catch { res.json({ packages: [] }); }
 });
@@ -710,7 +752,8 @@ app.get("/api/public/website-data", async (req, res) => {
 // Company profile — CRM syncs here; website reads from here
 app.get("/api/public/company", async (req, res) => {
   try {
-    const { data } = await supabase.from("website_config").select("value").eq("key","company").single();
+    const { data } = await supabase.from("website_config").select("value")
+      .eq("key","company").eq("tenant_id", req.tenantId).single();
     if (data?.value) res.json(JSON.parse(data.value));
     else res.json({});
   } catch { res.json({}); }
@@ -719,19 +762,19 @@ app.get("/api/public/company", async (req, res) => {
 app.put("/api/settings/company", async (req, res) => {
   try {
     await supabase.from("website_config").upsert(
-      { key:"company", value: JSON.stringify(req.body), updated_at: new Date().toISOString() },
-      { onConflict:"key" }
+      { key:"company", tenant_id: req.tenantId, value: JSON.stringify(req.body), updated_at: new Date().toISOString() },
+      { onConflict:"key,tenant_id" }
     );
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// Blog posts (future-ready — returns empty until posts are added in Supabase)
+// Blog posts (tenant-scoped, future-ready)
 app.get("/api/public/blog", async (req, res) => {
   try {
     const { data } = await supabase.from("blog_posts")
       .select("id,title,excerpt,image_url,published_at,read_time,category,slug")
-      .eq("published", true)
+      .eq("tenant_id", req.tenantId).eq("published", true)
       .order("published_at", { ascending: false });
     res.json({ posts: data || [] });
   } catch { res.json({ posts: [] }); }
@@ -766,7 +809,8 @@ app.post("/api/public/enquiry", async (req, res) => {
 // ────────────────────────────────────────────────────────────────────────────
 app.get("/api/website-packages", async (req, res) => {
   try {
-    const { data, error } = await supabase.from("website_packages").select("*").order("created_at",{ascending:false});
+    const { data, error } = await supabase.from("website_packages").select("*")
+      .eq("tenant_id", req.tenantId).order("created_at",{ascending:false});
     if (error) throw error;
     res.json(data || []);
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -774,7 +818,7 @@ app.get("/api/website-packages", async (req, res) => {
 
 app.post("/api/website-packages", async (req, res) => {
   try {
-    const pkg = { ...req.body, id: `p${Date.now()}`, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    const pkg = { ...req.body, tenant_id: req.tenantId, id: `p${Date.now()}`, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
     const { data, error } = await supabase.from("website_packages").insert(pkg).select().single();
     if (error) throw error;
     res.json(data);
@@ -784,8 +828,9 @@ app.post("/api/website-packages", async (req, res) => {
 app.put("/api/website-packages/:id", async (req, res) => {
   try {
     const updates = { ...req.body, updated_at: new Date().toISOString() };
-    delete updates.id;
-    const { data, error } = await supabase.from("website_packages").update(updates).eq("id", req.params.id).select().single();
+    delete updates.id; delete updates.tenant_id;
+    const { data, error } = await supabase.from("website_packages").update(updates)
+      .eq("id", req.params.id).eq("tenant_id", req.tenantId).select().single();
     if (error) throw error;
     if (!data) return res.status(404).json({ error: "Not found" });
     res.json(data);
@@ -794,7 +839,8 @@ app.put("/api/website-packages/:id", async (req, res) => {
 
 app.delete("/api/website-packages/:id", async (req, res) => {
   try {
-    const { error } = await supabase.from("website_packages").delete().eq("id", req.params.id);
+    const { error } = await supabase.from("website_packages").delete()
+      .eq("id", req.params.id).eq("tenant_id", req.tenantId);
     if (error) throw error;
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }

@@ -1428,6 +1428,15 @@ const [mediaData, , refreshMedia]       = useRefData(K("media_data"), "/api/medi
    }));
   }).catch(() => {});
  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+ // Tenant feature flags — controls which modules are visible
+ const [tenantFeatures, setTenantFeatures] = useState({ website: true, portal: true, ai: true });
+ useEffect(() => {
+  fetch("/api/tenant/features").then(r => r.ok ? r.json() : null).then(f => {
+   if (f) setTenantFeatures(f);
+  }).catch(() => {});
+ }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
  const [modal, setModal] = useState(null); // { type, lead, data }
  const [emailDocModal, setEmailDocModal] = useState(null); // { to, leadName, subject, note, html }
  const [waItinModal, setWaItinModal]   = useState(null); // { itin, lead }
@@ -2174,7 +2183,8 @@ Return JSON only — no markdown:
  { id:"website",    label:"Website",           icon:"whitelabel", perm:"settings" },
  { id:"settings",   label:"Settings",          icon:"settings",   perm:"settings" },
  ].filter(n => (!n.perm || hasPermission(n.perm)) && (!n.adminOnly || isAdmin))
-  .filter(n => !activePortal || !brand.modules || n.id === "dashboard" || brand.modules.includes(n.id));
+  .filter(n => !activePortal || !brand.modules || n.id === "dashboard" || brand.modules.includes(n.id))
+  .filter(n => n.id !== "website" || tenantFeatures.website);
 
  // Root background driven by portal brand
  const rootBg = brand.bgColor;
