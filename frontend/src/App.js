@@ -6415,7 +6415,9 @@ function CompanyProfileSection({ companyProfile, setCompanyProfile, toast$ }) {
  const [logo, setLogo]               = useState(cp.logo || "");
  const [primaryColor, setPrimaryColor] = useState(cp.primaryColor || "#1A6B8A");
  const save = () => {
-  if (setCompanyProfile) setCompanyProfile(prev => ({ ...prev, name, tagline, phone1, phone2, email, address, logo, primaryColor }));
+  const updated = { name, tagline, phone1, phone2, email, address, logo, primaryColor };
+  if (setCompanyProfile) setCompanyProfile(prev => ({ ...prev, ...updated }));
+  fetch("/api/settings/company", { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(updated) }).catch(()=>{});
   toast$("Company profile saved! ✓");
  };
  const lbl = { display:"block",color:"#64748B",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:5 };
@@ -6472,7 +6474,9 @@ function OnlinePresenceSection({ companyProfile, setCompanyProfile, toast$ }) {
  const [instagram, setInstagram] = useState(companyProfile.instagram || "");
  const [facebook,  setFacebook]  = useState(companyProfile.facebook  || "");
  const save = () => {
+  const updated = { ...companyProfile, website, whatsapp, instagram, facebook };
   setCompanyProfile(prev => ({ ...prev, website, whatsapp, instagram, facebook }));
+  fetch("/api/settings/company", { method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(updated) }).catch(()=>{});
   toast$("Online presence saved! ✓");
  };
  const lbl = { display:"block",color:"#64748B",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:5 };

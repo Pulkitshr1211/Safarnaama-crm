@@ -707,6 +707,36 @@ app.get("/api/public/website-data", async (req, res) => {
   } catch { res.json({ packages: [] }); }
 });
 
+// Company profile — CRM syncs here; website reads from here
+app.get("/api/public/company", async (req, res) => {
+  try {
+    const { data } = await supabase.from("website_config").select("value").eq("key","company").single();
+    if (data?.value) res.json(JSON.parse(data.value));
+    else res.json({});
+  } catch { res.json({}); }
+});
+
+app.put("/api/settings/company", async (req, res) => {
+  try {
+    await supabase.from("website_config").upsert(
+      { key:"company", value: JSON.stringify(req.body), updated_at: new Date().toISOString() },
+      { onConflict:"key" }
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Blog posts (future-ready — returns empty until posts are added in Supabase)
+app.get("/api/public/blog", async (req, res) => {
+  try {
+    const { data } = await supabase.from("blog_posts")
+      .select("id,title,excerpt,image_url,published_at,read_time,category,slug")
+      .eq("published", true)
+      .order("published_at", { ascending: false });
+    res.json({ posts: data || [] });
+  } catch { res.json({ posts: [] }); }
+});
+
 app.post("/api/public/enquiry", async (req, res) => {
   try {
     const { name, phone, email, destination, pax, date, budget, source, notes } = req.body;

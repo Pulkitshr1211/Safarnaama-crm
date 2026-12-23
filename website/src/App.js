@@ -162,8 +162,11 @@ function Navbar({page,setPage,company,portalCustomer,onPortalClick}){
    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",height:68,maxWidth:1240,margin:"0 auto"}}>
     {/* Logo */}
     <button onClick={()=>setPage("home")} style={{background:"none",border:"none",cursor:"pointer",display:"flex",alignItems:"center",gap:10}}>
-     <div style={{width:36,height:36,borderRadius:8,background:solid?th.primary:"rgba(255,255,255,.2)",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:th.fontD,fontSize:16,fontWeight:700,color:"#fff"}}>S</div>
-     <span style={{fontFamily:th.fontD,fontSize:17,fontWeight:700,color:textCol,letterSpacing:.5}}>{company?.name||"Safarnaama"}</span>
+     {company?.logo
+      ? <img src={company.logo} alt="logo" style={{height:38,maxWidth:120,objectFit:"contain",display:"block"}}/>
+      : <><div style={{width:36,height:36,borderRadius:8,background:solid?th.primary:"rgba(255,255,255,.2)",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:th.fontD,fontSize:16,fontWeight:700,color:"#fff"}}>S</div>
+          <span style={{fontFamily:th.fontD,fontSize:17,fontWeight:700,color:textCol,letterSpacing:.5}}>{company?.name||"Safarnaama"}</span></>
+     }
     </button>
     {/* Desktop links */}
     <div style={{display:"flex",gap:4,alignItems:"center"}} className="desk-nav">
@@ -698,10 +701,9 @@ function AboutPage({company}){
  const th=useTh();
  const co=company||DEMO.company;
  const team=[
-  {name:"Rajan Khanna",role:"Founder & CEO",desc:"20 years in luxury travel. Personal traveller to 60+ countries.",img:"https://i.pravatar.cc/120?img=11"},
-  {name:"Priya Nair",role:"Head of Operations",desc:"Meticulous planner who ensures every trip runs like clockwork.",img:"https://i.pravatar.cc/120?img=5"},
-  {name:"Arjun Mehta",role:"Destinations Expert",desc:"Southeast Asia & Europe specialist with deep local contacts.",img:"https://i.pravatar.cc/120?img=8"},
-  {name:"Simran Kaur",role:"Client Relations",desc:"Your friendly point of contact from enquiry to happy return.",img:"https://i.pravatar.cc/120?img=4"},
+  {name:"Suman Lata Sharma",role:"Co-Founder",desc:"The visionary behind Safarnaama's growth, Suman's dedication, industry wisdom, and leadership have built this organisation from the ground up — earning the trust of thousands of travellers across the country.",img:"https://i.pravatar.cc/120?img=47"},
+  {name:"Pulkit Bhardwaj",role:"Founder",desc:"A passionate traveller and tech entrepreneur, Pulkit founded Safarnaama to blend his love for exploration with cutting-edge technology — delivering experiences that are as seamless as they are memorable.",img:"https://i.pravatar.cc/120?img=11"},
+  {name:"Amit Sharma",role:"Director",desc:"With a distinguished background as a Medical Regional Head, Amit brings exceptional leadership, strategic planning, and corporate expertise to Safarnaama — ensuring every journey is flawlessly executed.",img:"https://i.pravatar.cc/120?img=8"},
  ];
  return(
   <div style={{paddingTop:68,minHeight:"100vh",background:th.bg}}>
@@ -2020,8 +2022,19 @@ export default function App(){
 
  useEffect(()=>{
   fetch("/api/public/website-data").then(r=>r.json()).then(d=>{
-   // Always replace demo packages with live data (even empty array)
    if(d&&Array.isArray(d.packages)) setData(prev=>({...prev,packages:d.packages}));
+  }).catch(()=>{});
+ },[]);
+
+ useEffect(()=>{
+  fetch("/api/public/company").then(r=>r.json()).then(d=>{
+   if(d&&Object.keys(d).length>0) setData(prev=>({...prev,company:{...prev.company,...d}}));
+  }).catch(()=>{});
+ },[]);
+
+ useEffect(()=>{
+  fetch("/api/public/blog").then(r=>r.json()).then(d=>{
+   if(d?.posts?.length>0) setData(prev=>({...prev,blog:d.posts.map(p=>({id:p.id,title:p.title,exc:p.excerpt,img:p.image_url,date:p.published_at,read:p.read_time,cat:p.category,slug:p.slug}))}));
   }).catch(()=>{});
  },[]);
 
