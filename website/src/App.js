@@ -701,9 +701,9 @@ function AboutPage({company}){
  const th=useTh();
  const co=company||DEMO.company;
  const team=[
-  {name:"Suman Lata Sharma",role:"Co-Founder",desc:"The visionary behind Safarnaama's growth, Suman's dedication, industry wisdom, and leadership have built this organisation from the ground up — earning the trust of thousands of travellers across the country.",img:"https://i.pravatar.cc/120?img=47"},
-  {name:"Pulkit Bhardwaj",role:"Founder",desc:"A passionate traveller and tech entrepreneur, Pulkit founded Safarnaama to blend his love for exploration with cutting-edge technology — delivering experiences that are as seamless as they are memorable.",img:"https://i.pravatar.cc/120?img=11"},
-  {name:"Amit Sharma",role:"Director",desc:"With a distinguished background as a Medical Regional Head, Amit brings exceptional leadership, strategic planning, and corporate expertise to Safarnaama — ensuring every journey is flawlessly executed.",img:"https://i.pravatar.cc/120?img=8"},
+  {name:"Suman Lata Sharma",role:"Co-Founder",desc:"The visionary behind Safarnaama's growth, Suman's dedication, industry wisdom, and leadership have built this organisation from the ground up — earning the trust of thousands of travellers across the country.",init:"SS"},
+  {name:"Pulkit Bhardwaj",role:"Founder",desc:"A passionate traveller and tech entrepreneur, Pulkit founded Safarnaama to blend his love for exploration with cutting-edge technology — delivering experiences that are as seamless as they are memorable.",init:"PB"},
+  {name:"Amit Sharma",role:"Director",desc:"With a distinguished background as a Medical Regional Head, Amit brings exceptional leadership, strategic planning, and corporate expertise to Safarnaama — ensuring every journey is flawlessly executed.",init:"AS"},
  ];
  return(
   <div style={{paddingTop:68,minHeight:"100vh",background:th.bg}}>
@@ -736,10 +736,13 @@ function AboutPage({company}){
    <section style={{padding:"80px 5%",background:th.bgAlt}}>
     <div style={{maxWidth:1100,margin:"0 auto"}}>
      <SectionHead label="Meet the Team" title="The People Behind Your Journey" sub="A team of dedicated travel professionals who've walked these paths themselves."/>
-     <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:24}} className="team-grid">
+     <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:24}} className="team-grid">
       {team.map(m=>(
        <div key={m.name} style={{background:th.card,borderRadius:th.r,padding:"24px 20px",textAlign:"center",border:`1px solid ${th.border}`,boxShadow:th.shadow}}>
-        <img src={m.img} alt={m.name} style={{width:80,height:80,borderRadius:"50%",objectFit:"cover",margin:"0 auto 16px",border:`3px solid ${th.primaryLt}`}}/>
+        {m.img
+         ? <img src={m.img} alt={m.name} style={{width:80,height:80,borderRadius:"50%",objectFit:"cover",margin:"0 auto 16px",border:`3px solid ${th.primaryLt}`}}/>
+         : <div style={{width:80,height:80,borderRadius:"50%",background:`linear-gradient(135deg,${th.primary},${th.accent})`,display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 16px",fontSize:26,fontWeight:700,color:"#fff",fontFamily:th.fontD,border:`3px solid ${th.primaryLt}`}}>{m.init}</div>
+        }
         <h4 style={{fontFamily:th.fontD,fontSize:16,fontWeight:700,color:th.text,marginBottom:4}}>{m.name}</h4>
         <div style={{fontSize:11,color:th.primary,fontWeight:600,letterSpacing:.5,textTransform:"uppercase",marginBottom:10}}>{m.role}</div>
         <p style={{fontSize:12,color:th.muted,lineHeight:1.6}}>{m.desc}</p>
