@@ -6023,7 +6023,24 @@ const DEFAULT_WL_FORM = {
  modules:["leads","quotes","invoices","vouchers","vendors","tasks","users","roles","chat"],
  powered_by:true, status:"Active", notes:"",
  admin_name:"", admin_email:"",
+ plan:"starter", features:{},
 };
+
+const WL_PLANS = [
+ { id:"starter",      label:"Starter",      color:"#64748B", desc:"AI assistant only" },
+ { id:"professional", label:"Professional", color:"#0EA5E9", desc:"CRM portal + AI" },
+ { id:"growth",       label:"Growth",       color:"#10B981", desc:"Website + Portal + AI" },
+ { id:"enterprise",   label:"Enterprise",   color:"#8B5CF6", desc:"Full suite + White Label" },
+];
+
+const PLAN_DEFAULTS = {
+ starter:      { website:false, portal:false, ai:true,  white_label:false },
+ professional: { website:false, portal:true,  ai:true,  white_label:false },
+ growth:       { website:true,  portal:true,  ai:true,  white_label:false },
+ enterprise:   { website:true,  portal:true,  ai:true,  white_label:true  },
+};
+
+const FEATURE_LABELS = { website:"Public Website", portal:"CRM Portal", ai:"AI Assistant", white_label:"White Label Resell" };
 
 function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
  const [view, setView] = useState("list"); // list | create | preview
@@ -6031,6 +6048,7 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
  const [editId, setEditId] = useState(null);
  const [previewPortal, setPreviewPortal] = useState(null);
  const [logoPreview, setLogoPreview] = useState("");
+ const [managePlanId, setManagePlanId] = useState(null); // portal id whose plan panel is open
 
  const setF = (key, val) => setForm(p => ({ ...p, [key]: val }));
  const toggleModule = mod => setF("modules", form.modules.includes(mod) ? form.modules.filter(m=>m!==mod) : [...form.modules, mod]);
@@ -6095,6 +6113,17 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
  const deletePortal = id => {
   setWhiteLabels(p => p.filter(w => w.id !== id));
   toast$("Portal deleted");
+ };
+
+ const updatePortalPlan = (portalId, plan, features) => {
+  setWhiteLabels(p => p.map(w => w.id === portalId ? { ...w, plan, features, updated_at:today() } : w));
+  // also sync to backend if the portal has a matching tenant record
+  fetch("/api/tenant/plan", {
+   method:"PATCH",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({ tenant_id:portalId, plan, features }),
+  }).catch(()=>{});
+  toast$(`Plan updated to ${plan}`);
  };
 
  const downloadConfig = wl => {
@@ -6236,7 +6265,10 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
          <div style={{ fontWeight:700,color:"#0F172A",fontSize:14,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis" }}>{wl.company_name}</div>
          <div style={{ fontSize:11,color:"#64748B",marginTop:1 }}>{wl.contact_email}</div>
         </div>
-        <Badge status={wl.status||"Active"}/>
+        <div style={{ display:"flex",flexDirection:"column",alignItems:"flex-end",gap:4 }}>
+         <Badge status={wl.status||"Active"}/>
+         {(() => { const p = WL_PLANS.find(x=>x.id===(wl.plan||"starter")); return p ? <span style={{ fontSize:9,fontWeight:700,color:p.color,background:p.color+"18",border:`1px solid ${p.color}44`,borderRadius:4,padding:"1px 7px",textTransform:"uppercase",letterSpacing:.7 }}>{p.label}</span> : null; })()}
+        </div>
        </div>
        {wl.tagline && <div style={{ fontSize:12,color:"#475569",marginBottom:8,fontStyle:"italic" }}>"{wl.tagline}"</div>}
        <div style={{ display:"flex",flexWrap:"wrap",gap:5,marginBottom:12 }}>
@@ -6251,9 +6283,60 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
         <Btn v="secondary" s={{ fontSize:11,padding:"4px 10px" }} icon="search" onClick={()=>{ setPreviewPortal(wl); }}>Preview</Btn>
         <Btn v="secondary" s={{ fontSize:11,padding:"4px 10px" }} icon="download" onClick={()=>downloadConfig(wl)}>Download Config</Btn>
         <Btn v="secondary" s={{ fontSize:11,padding:"4px 10px" }} icon="copy" onClick={()=>copyEmbed(wl)}>Embed Snippet</Btn>
+        {isAdmin && <Btn v="ghost" s={{ fontSize:11,padding:"4px 10px",color:"#8B5CF6",borderColor:"#8B5CF644" }} icon="edit" onClick={()=>setManagePlanId(managePlanId===wl.id?null:wl.id)}>Manage Plan</Btn>}
         {isAdmin && <Btn v="ghost" s={{ fontSize:11,padding:"4px 10px" }} icon="edit" onClick={()=>editPortal(wl)}>Edit</Btn>}
         {isAdmin && <Btn v="danger" s={{ fontSize:11,padding:"4px 10px" }} onClick={()=>deletePortal(wl.id)}>Delete</Btn>}
        </div>
+
+       {/* ── PLAN MANAGEMENT PANEL ── */}
+       {managePlanId === wl.id && (() => {
+        const curPlan = wl.plan || "starter";
+        const baseFeatures = PLAN_DEFAULTS[curPlan] || PLAN_DEFAULTS.starter;
+        const overrides = wl.features || {};
+        const effective = { ...baseFeatures, ...overrides };
+        return (
+         <div style={{ marginTop:12,background:"#F8F5FF",border:"1px solid #8B5CF644",borderRadius:10,padding:14 }}>
+          <div style={{ fontWeight:700,color:"#8B5CF6",fontSize:12,marginBottom:10,display:"flex",alignItems:"center",gap:6 }}>
+           <Icon name="settings" size={13}/>Plan & Feature Management
+          </div>
+          {/* Plan selector */}
+          <div style={{ marginBottom:12 }}>
+           <div style={{ fontSize:11,fontWeight:700,color:"#475569",textTransform:"uppercase",letterSpacing:.8,marginBottom:7 }}>Subscription Plan</div>
+           <div style={{ display:"flex",gap:7,flexWrap:"wrap" }}>
+            {WL_PLANS.map(pl => (
+             <button key={pl.id} onClick={()=>updatePortalPlan(wl.id, pl.id, overrides)} style={{ padding:"6px 13px",borderRadius:7,border:`2px solid ${pl.id===curPlan?pl.color:"#E6ECF5"}`,background:pl.id===curPlan?pl.color+"18":"#FFFFFF",color:pl.id===curPlan?pl.color:"#64748B",fontSize:11,fontWeight:pl.id===curPlan?700:500,cursor:"pointer",transition:"all .15s" }}>
+              <div style={{ fontWeight:700 }}>{pl.label}</div>
+              <div style={{ fontSize:9,opacity:.8 }}>{pl.desc}</div>
+             </button>
+            ))}
+           </div>
+          </div>
+          {/* Feature overrides */}
+          <div>
+           <div style={{ fontSize:11,fontWeight:700,color:"#475569",textTransform:"uppercase",letterSpacing:.8,marginBottom:7 }}>Feature Overrides <span style={{ fontSize:9,color:"#94A3B8",fontWeight:400,textTransform:"none" }}>(overrides plan defaults)</span></div>
+           <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:7 }}>
+            {Object.entries(FEATURE_LABELS).map(([feat, label]) => {
+             const fromPlan = baseFeatures[feat];
+             const override = overrides.hasOwnProperty(feat) ? overrides[feat] : null;
+             const isOn = effective[feat];
+             return (
+              <label key={feat} style={{ display:"flex",alignItems:"center",gap:9,background:"#FFFFFF",border:`1px solid ${isOn?"#8B5CF644":"#E6ECF5"}`,borderRadius:7,padding:"7px 11px",cursor:"pointer" }}>
+               <div onClick={()=>{ const newOverrides = { ...overrides }; const newVal = !isOn; if(newVal === fromPlan) { delete newOverrides[feat]; } else { newOverrides[feat] = newVal; } updatePortalPlan(wl.id, curPlan, newOverrides); }} style={{ width:34,height:18,background:isOn?"#8B5CF6":"#D5E1EE",borderRadius:9,position:"relative",transition:"background .2s",flexShrink:0 }}>
+                <div style={{ position:"absolute",top:2,left:isOn?17:2,width:14,height:14,background:"#fff",borderRadius:7,transition:"left .2s",boxShadow:"0 1px 3px rgba(0,0,0,.2)" }}/>
+               </div>
+               <div>
+                <div style={{ fontSize:11,fontWeight:600,color:"#0F172A" }}>{label}</div>
+                <div style={{ fontSize:9,color:"#94A3B8" }}>{override!==null?"Overridden":"From plan"}</div>
+               </div>
+              </label>
+             );
+            })}
+           </div>
+           {Object.keys(overrides).length>0 && <button onClick={()=>updatePortalPlan(wl.id,curPlan,{})} style={{ marginTop:8,background:"none",border:"none",color:"#EF4444",fontSize:10,cursor:"pointer",fontWeight:600 }}>✕ Clear all overrides</button>}
+          </div>
+         </div>
+        );
+       })()}
       </div>
       <div style={{ background:"#F6F8FC",padding:"7px 16px",borderTop:"1px solid #E6ECF5",display:"flex",gap:14,alignItems:"center" }}>
        {[["Primary",wl.primary_color],[wl.accent_color?"Accent":null,wl.accent_color]].filter(x=>x[0]).map(([lbl,c])=>(
@@ -6310,6 +6393,11 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
     <F label="Status">
      <Sel value={form.status} onChange={e=>setF("status",e.target.value)}>
       <option>Active</option><option>Draft</option><option>Inactive</option>
+     </Sel>
+    </F>
+    <F label="Subscription Plan">
+     <Sel value={form.plan||"starter"} onChange={e=>setF("plan",e.target.value)}>
+      {WL_PLANS.map(p=><option key={p.id} value={p.id}>{p.label} — {p.desc}</option>)}
      </Sel>
     </F>
    </div>
