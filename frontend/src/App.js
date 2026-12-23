@@ -1338,6 +1338,14 @@ function LoginPage({ onLogin }) {
  );
 }
 
+// Plan feature defaults — referenced both in AppInner (portal mode) and PageWhiteLabel
+const PLAN_FEATURE_DEFAULTS = {
+ starter:      { website:false, portal:false, ai:true,  white_label:false },
+ professional: { website:false, portal:true,  ai:true,  white_label:false },
+ growth:       { website:true,  portal:true,  ai:true,  white_label:false },
+ enterprise:   { website:true,  portal:true,  ai:true,  white_label:true  },
+};
+
 // ─── MAIN APP ─────────────────────────────────────────────────────────────────
 function AppInner({ authUser, doLogout }) {
  const [page, setPage] = useState("dashboard");
@@ -1429,9 +1437,16 @@ const [mediaData, , refreshMedia]       = useRefData(K("media_data"), "/api/medi
   }).catch(() => {});
  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
- // Tenant feature flags — controls which modules are visible
- const [tenantFeatures, setTenantFeatures] = useState({ website: true, portal: true, ai: true });
+ // Tenant feature flags — in portal mode computed from the portal's plan; in master mode fetched from backend
+ const [tenantFeatures, setTenantFeatures] = useState(() => {
+  if (activePortal) {
+   const base = PLAN_FEATURE_DEFAULTS[activePortal.plan || "starter"] || PLAN_FEATURE_DEFAULTS.starter;
+   return { ...base, ...(activePortal.features || {}) };
+  }
+  return { website: true, portal: true, ai: true };
+ });
  useEffect(() => {
+  if (activePortal) return; // portal features already computed from plan above
   fetch("/api/tenant/features").then(r => r.ok ? r.json() : null).then(f => {
    if (f) setTenantFeatures(f);
   }).catch(() => {});
@@ -2183,8 +2198,9 @@ Return JSON only — no markdown:
  { id:"website",    label:"Website",           icon:"whitelabel", perm:"settings" },
  { id:"settings",   label:"Settings",          icon:"settings",   perm:"settings" },
  ].filter(n => (!n.perm || hasPermission(n.perm)) && (!n.adminOnly || isAdmin))
-  .filter(n => !activePortal || !brand.modules || n.id === "dashboard" || brand.modules.includes(n.id))
-  .filter(n => n.id !== "website" || tenantFeatures.website);
+  .filter(n => !activePortal || !brand.modules || n.id === "dashboard" || n.id === "website" || brand.modules.includes(n.id))
+  .filter(n => n.id !== "website" || tenantFeatures.website)
+  .filter(n => n.id !== "whitelabel" || tenantFeatures.white_label);
 
  // Root background driven by portal brand
  const rootBg = brand.bgColor;
@@ -6033,12 +6049,7 @@ const WL_PLANS = [
  { id:"enterprise",   label:"Enterprise",   color:"#8B5CF6", desc:"Full suite + White Label" },
 ];
 
-const PLAN_DEFAULTS = {
- starter:      { website:false, portal:false, ai:true,  white_label:false },
- professional: { website:false, portal:true,  ai:true,  white_label:false },
- growth:       { website:true,  portal:true,  ai:true,  white_label:false },
- enterprise:   { website:true,  portal:true,  ai:true,  white_label:true  },
-};
+const PLAN_DEFAULTS = PLAN_FEATURE_DEFAULTS; // alias for use inside PageWhiteLabel
 
 const FEATURE_LABELS = { website:"Public Website", portal:"CRM Portal", ai:"AI Assistant", white_label:"White Label Resell" };
 
