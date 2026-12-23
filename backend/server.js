@@ -847,6 +847,78 @@ app.delete("/api/website-packages/:id", async (req, res) => {
 });
 
 // ────────────────────────────────────────────────────────────────────────────
+// WHITE-LABEL PORTALS — CRUD + domain lookup
+// ────────────────────────────────────────────────────────────────────────────
+
+// Public — called at app load to auto-detect portal from custom domain
+app.get("/api/portal-config-by-domain", async (req, res) => {
+  try {
+    const domain = (req.headers.host || "").replace(/:\d+$/, "").toLowerCase();
+    if (!domain || domain === "localhost" || /railway\.app$/.test(domain) || /safarnaamaholidays/.test(domain) || /safarnaama-crm/.test(domain)) return res.json(null);
+    const { data } = await db.from("portals").select("*").eq("crm_domain", domain).single();
+    if (!data) return res.json(null);
+    res.json({ id: data.id, crm_domain: data.crm_domain, ...data.config });
+  } catch { res.json(null); }
+});
+
+// Public — get portal config by ID (client device may not have it in localStorage)
+app.get("/api/portals/:id", async (req, res) => {
+  try {
+    const { data } = await db.from("portals").select("*").eq("id", req.params.id).single();
+    if (!data) return res.status(404).json({ error: "Not found" });
+    res.json({ id: data.id, crm_domain: data.crm_domain, ...data.config });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Master admin — list all portals for this tenant
+app.get("/api/portals", async (req, res) => {
+  try {
+    const { data, error } = await db.from("portals").select("*").eq("tenant_id", req.tenantId).order("created_at", { ascending: false });
+    if (error) throw error;
+    res.json((data || []).map(d => ({ id: d.id, crm_domain: d.crm_domain, created_at: d.created_at, updated_at: d.updated_at, ...d.config })));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Create portal — called by syncToAPI on first save
+app.post("/api/portals", async (req, res) => {
+  try {
+    const { id, crm_domain, created_at, updated_at, ...rest } = req.body;
+    const record = {
+      id: id || `WL${Date.now()}`,
+      tenant_id: req.tenantId,
+      crm_domain: crm_domain || null,
+      config: { ...rest, crm_domain: crm_domain || null },
+      created_at: created_at || new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    const { data, error } = await db.from("portals").upsert(record, { onConflict: "id" }).select().single();
+    if (error) throw error;
+    res.json({ id: data.id, crm_domain: data.crm_domain, ...data.config });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Update portal — PATCH called by syncToAPI on edits
+app.patch("/api/portals/:id", async (req, res) => {
+  try {
+    const { crm_domain, created_at, ...rest } = req.body;
+    const { data, error } = await db.from("portals")
+      .update({ crm_domain: crm_domain || null, config: { ...rest, crm_domain: crm_domain || null }, updated_at: new Date().toISOString() })
+      .eq("id", req.params.id).eq("tenant_id", req.tenantId)
+      .select().single();
+    if (error) throw error;
+    res.json({ id: data.id, crm_domain: data.crm_domain, ...data.config });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Delete portal
+app.delete("/api/portals/:id", async (req, res) => {
+  try {
+    await db.from("portals").delete().eq("id", req.params.id).eq("tenant_id", req.tenantId);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ────────────────────────────────────────────────────────────────────────────
 // CUSTOMER PORTAL
 // ────────────────────────────────────────────────────────────────────────────
 app.post("/api/portal/register", async (req, res) => {

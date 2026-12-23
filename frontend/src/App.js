@@ -329,6 +329,27 @@ const getPortalConfig = id => {
   return wls.find(w => w.id === id) || null;
  } catch { return null; }
 };
+// Returns true when hostname is Safarnaama's own domain (not a white-label custom domain)
+const isMainDomain = () => {
+ const h = window.location.hostname.toLowerCase();
+ return h === "localhost" || /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes("safarnaamaholidays") || h.includes("safarnaama-crm") || h.includes("railway.app");
+};
+// Async: resolves the active portal config from ?portal= param OR custom domain hostname
+async function resolvePortalConfig() {
+ const id = getPortalIdFromURL();
+ if (id) {
+  // Try localStorage first (admin preview on same device)
+  const local = getPortalConfig(id);
+  if (local) return local;
+  // Client device — fetch from backend
+  try { const r = await fetch(`/api/portals/${id}`); if (r.ok) return await r.json(); } catch {}
+  return null;
+ }
+ // No ?portal= — check if custom domain maps to a portal
+ if (isMainDomain()) return null;
+ try { const r = await fetch("/api/portal-config-by-domain"); if (r.ok) { const d = await r.json(); return d?.id ? d : null; } } catch {}
+ return null;
+}
 // Builds the full launch URL for a portal.
 // If the portal has a crm_domain set, uses that (the client's own domain).
 // Otherwise falls back to the current origin (Safarnaama's CRM domain).
@@ -1354,12 +1375,13 @@ const PLAN_FEATURE_DEFAULTS = {
 };
 
 // ─── MAIN APP ─────────────────────────────────────────────────────────────────
-function AppInner({ authUser, doLogout }) {
+function AppInner({ authUser, doLogout, resolvedPortal }) {
  const [page, setPage] = useState("dashboard");
  // ── PORTAL MODE ────────────────────────────────────────────────────────────
- // If ?portal=<id> is in the URL, load that white-label config and apply its branding
- const portalId = getPortalIdFromURL();
- const activePortal = portalId ? getPortalConfig(portalId) : null;
+ // resolvedPortal: pre-resolved by App (from ?portal= param or custom domain lookup)
+ // portalId: used for localStorage key namespacing
+ const portalId = resolvedPortal?.id || getPortalIdFromURL() || null;
+ const activePortal = resolvedPortal || (portalId ? getPortalConfig(portalId) : null);
  // Branding tokens — fall back to Safarnaama defaults when not in portal mode
  const brand = {
   companyName:   activePortal?.company_name  || "Safarnaama",
@@ -13328,6 +13350,14 @@ export default function App() {
   try { const u = localStorage.getItem("sfn_auth_user"); return u ? JSON.parse(u) : null; } catch { return null; }
  });
  const [authChecked, setAuthChecked] = useState(false);
+ // undefined = still resolving; null = no portal; object = portal config
+ const [resolvedPortal, setResolvedPortal] = useState(undefined);
+
+ useEffect(() => {
+  // Resolve portal config from URL param or custom domain — runs in parallel with auth check
+  resolvePortalConfig().then(setResolvedPortal);
+ }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
  useEffect(() => {
   const token = localStorage.getItem("sfn_auth_token");
   if (!token) { setAuthChecked(true); return; }
@@ -13345,7 +13375,7 @@ export default function App() {
 
  const doLogout = () => { localStorage.removeItem("sfn_auth_token"); localStorage.removeItem("sfn_auth_user"); setAuthUser(null); };
 
- if (!authChecked) return (
+ if (!authChecked || resolvedPortal === undefined) return (
   <div style={{ minHeight:"100vh", background:"#0D2030", display:"flex", alignItems:"center", justifyContent:"center", color:"#94A3B8", fontSize:14 }}>
    Loading…
   </div>
@@ -13357,5 +13387,5 @@ export default function App() {
    setAuthUser(user);
   }} />
  );
- return <AppInner authUser={authUser} doLogout={doLogout} />;
+ return <AppInner authUser={authUser} doLogout={doLogout} resolvedPortal={resolvedPortal} />;
 }
