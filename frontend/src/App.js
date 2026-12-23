@@ -2356,7 +2356,7 @@ Return JSON only — no markdown:
  {page==="email" && <PageEmail leads={leads} toast$={toast$}/>}
  {page==="vendor_req" && isAdmin && <PageVendorRequests leads={leads} vendors={vendors} toast$={toast$}/>}
  {page==="chat" && <PageChat leads={leads} setLeads={setLeads} quotes={quotes} setQuotes={setQuotes} invoices={invoices} addNotif={addNotif} toast$={toast$} setPage={setPage} onInvoice={doInvoice}/>}
- {page==="website" && <PageWebsite leads={leads} users={users} toast$={toast$}/>}
+ {page==="website" && <PageWebsite leads={leads} users={users} toast$={toast$} activePortal={activePortal} brand={brand}/>}
  {page==="settings" && <PageSettings markup={markup} setMarkup={setMarkup} bizSettings={bizSettings} setBizSettings={setBizSettings} toast$={toast$} themeMode={themeMode} setThemeMode={setThemeMode} companyProfile={companyProfile} setCompanyProfile={setCompanyProfile}/>}
  </div>
  </div>
@@ -6039,7 +6039,7 @@ const DEFAULT_WL_FORM = {
  modules:["leads","quotes","invoices","vouchers","vendors","tasks","users","roles","chat"],
  powered_by:true, status:"Active", notes:"",
  admin_name:"", admin_email:"",
- plan:"starter", features:{},
+ plan:"starter", features:{}, website_url:"",
 };
 
 const WL_PLANS = [
@@ -6400,7 +6400,8 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
     <F label="Tagline"><Inp value={form.tagline} onChange={e=>setF("tagline",e.target.value)} placeholder="e.g. YOUR TRAVEL PARTNER"/></F>
     <F label="Contact Email" req><Inp type="email" value={form.contact_email} onChange={e=>setF("contact_email",e.target.value)} placeholder="info@horizontravel.com"/></F>
     <F label="Contact Phone"><Inp value={form.contact_phone} onChange={e=>setF("contact_phone",e.target.value)} placeholder="+91 9999999999"/></F>
-    <F label="Website"><Inp value={form.website} onChange={e=>setF("website",e.target.value)} placeholder="https://horizontravel.com"/></F>
+    <F label="Agency Website"><Inp value={form.website} onChange={e=>setF("website",e.target.value)} placeholder="https://horizontravel.com"/></F>
+    <F label="Deployed Website URL" title="URL of their live public website (once deployed)"><Inp value={form.website_url||""} onChange={e=>setF("website_url",e.target.value)} placeholder="https://horizontravel.com (once deployed)"/></F>
     <F label="Status">
      <Sel value={form.status} onChange={e=>setF("status",e.target.value)}>
       <option>Active</option><option>Draft</option><option>Inactive</option>
@@ -12661,7 +12662,7 @@ function TicketDetailPanel({ t, lead, users, inp, resolveTicket, setTickets, toa
 }
 
 // ─── WEBSITE CONTROL PANEL ────────────────────────────────────────────────────
-function PageWebsite({ leads, users, toast$ }) {
+function PageWebsite({ leads, users, toast$, activePortal, brand }) {
  const [tab, setTab] = useState("enquiries");
  // ── theme
  const [theme, setTheme] = useState("voyage");
@@ -12776,10 +12777,33 @@ function PageWebsite({ leads, users, toast$ }) {
    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20, flexWrap: "wrap", gap: 10 }}>
     <div>
      <h2 style={{ fontSize: 20, fontWeight: 700, color: "#0F172A", marginBottom: 4 }}>🌐 Website Control Panel</h2>
-     <p style={{ fontSize: 13, color: "#64748B" }}>Manage your public website, packages, theme, portal users and support tickets.</p>
+     <p style={{ fontSize: 13, color: "#64748B" }}>{activePortal ? `Manage ${activePortal.company_name}'s public website` : "Manage your public website, packages, theme, portal users and support tickets."}</p>
     </div>
-    <a href="http://localhost:3001" target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 7, background: "#1A6B8A", color: "#fff", borderRadius: 8, padding: "9px 18px", fontSize: 13, fontWeight: 600, textDecoration: "none" }}>🔗 Open Website</a>
+    {(() => {
+     const websiteUrl = activePortal?.website_url || (process.env.REACT_APP_WEBSITE_URL) || null;
+     if (websiteUrl) {
+      return <a href={websiteUrl} target="_blank" rel="noopener noreferrer" style={{ display:"inline-flex",alignItems:"center",gap:7,background:"#1A6B8A",color:"#fff",borderRadius:8,padding:"9px 18px",fontSize:13,fontWeight:600,textDecoration:"none" }}>🔗 Open Website</a>;
+     }
+     if (activePortal) {
+      return <span style={{ fontSize:12,color:"#94A3B8",fontStyle:"italic" }}>Website URL not configured yet</span>;
+     }
+     return null;
+    })()}
    </div>
+
+   {/* ── Portal mode: deployment guide if no website_url yet */}
+   {activePortal && !activePortal.website_url && (
+    <div style={{ background:"#FFF7ED",border:"1px solid #FED7AA",borderRadius:12,padding:16,marginBottom:20 }}>
+     <div style={{ fontWeight:700,color:"#C2410C",fontSize:13,marginBottom:8 }}>📦 Deploy Your Website</div>
+     <p style={{ fontSize:12,color:"#9A3412",lineHeight:1.7,marginBottom:10 }}>
+      Your plan includes a public website. To go live, ask Safarnaama to deploy a website for your domain.
+      Once deployed, your website URL will appear here and the "Open Website" button will activate.
+     </p>
+     <div style={{ background:"#FFFFFF",border:"1px solid #FED7AA",borderRadius:8,padding:12,fontSize:11,color:"#7C3AED",fontFamily:"monospace" }}>
+      Tenant ID (share with Safarnaama): <b style={{ userSelect:"all" }}>{activePortal.id}</b>
+     </div>
+    </div>
+   )}
 
    <div style={{ display: "flex", gap: 4, background: "#F1F5F9", borderRadius: 10, padding: 4, marginBottom: 24, flexWrap: "wrap" }}>
     {tabs.map(t => <button key={t.id} style={tabBtn(t.id)} onClick={() => setTab(t.id)}><span>{t.icon}</span>{t.label}</button>)}
