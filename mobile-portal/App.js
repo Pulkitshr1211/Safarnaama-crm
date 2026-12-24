@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { View, ActivityIndicator, StatusBar } from "react-native";
+import { View, Text, TouchableOpacity, ActivityIndicator, StatusBar, StyleSheet } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -14,6 +14,48 @@ import InvoiceScreen from "./src/screens/InvoiceScreen";
 import SupportScreen from "./src/screens/SupportScreen";
 
 const Tab = createBottomTabNavigator();
+
+const TAB_TITLES = {
+  "My Trip": "My Trip",
+  Vouchers: "My Vouchers",
+  Invoices: "My Invoices",
+  Support: "Support",
+};
+
+function BrandedHeader({ route, onLogout }) {
+  return (
+    <View style={headerStyles.bar}>
+      <View style={headerStyles.left}>
+        <View style={headerStyles.logoCircle}>
+          <Ionicons name="airplane" size={14} color="#fff" />
+        </View>
+        <View>
+          <Text style={headerStyles.appName}>OnSafar</Text>
+          <Text style={headerStyles.tabTitle}>{TAB_TITLES[route.name] || route.name}</Text>
+        </View>
+      </View>
+      <TouchableOpacity onPress={onLogout} style={headerStyles.logoutBtn}>
+        <Ionicons name="log-out-outline" size={20} color={colors.textSub} />
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const headerStyles = StyleSheet.create({
+  bar: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    backgroundColor: "#fff", paddingHorizontal: 16, paddingVertical: 10,
+    borderBottomWidth: 1, borderBottomColor: colors.border,
+  },
+  left: { flexDirection: "row", alignItems: "center", gap: 10 },
+  logoCircle: {
+    width: 32, height: 32, borderRadius: 16, backgroundColor: colors.brand,
+    alignItems: "center", justifyContent: "center",
+  },
+  appName: { fontSize: 15, fontWeight: "800", color: colors.brand, lineHeight: 18 },
+  tabTitle: { fontSize: 11, color: colors.textMuted, fontWeight: "500" },
+  logoutBtn: { padding: 4 },
+});
 
 function MainTabs({ onLogout }) {
   return (
@@ -37,7 +79,7 @@ function MainTabs({ onLogout }) {
           height: 60,
         },
         tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
-        headerShown: false,
+        header: ({ route }) => <BrandedHeader route={route} onLogout={onLogout} />,
       })}
     >
       <Tab.Screen name="My Trip">
@@ -82,7 +124,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+      <StatusBar barStyle="dark-content" backgroundColor={colors.brand} />
       <NavigationContainer>
         {loggedIn ? (
           <MainTabs onLogout={logout} />
