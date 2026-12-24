@@ -1918,8 +1918,8 @@ Return JSON only — no markdown:
  const doVoucher = lead => {
   setModal({ type:"voucherAISelect", title:"Create Voucher — AI Mode", lead });
  };
- // Auto: build from confirmed itinerary
- const doVoucherAuto = lead => {
+ // Auto: build from confirmed itinerary using AI extraction
+ const doVoucherAuto = async lead => {
   const confirmed = itineraries
    .filter(it => it.lead_id === lead.id && (it.status === "Confirmed with Client" || it.status === "Confirmed"))
    .sort((a,b) => (b.version||1) - (a.version||1) || new Date(b.created_at) - new Date(a.created_at))[0];
@@ -1927,29 +1927,82 @@ Return JSON only — no markdown:
    toast$("No confirmed itinerary found for this lead. Please mark an itinerary as 'Confirmed with Client' first.", true);
    return;
   }
-  const vno = `VCH-${Date.now().toString().slice(-6)}`;
-  const flights = Array.isArray(confirmed.flights) && confirmed.flights.length
-   ? confirmed.flights.map(f => ({ airline:f.airline||"", flight_no:f.flight_no||"", pnr:f.pnr||"", from:f.from||"", to:f.to||"", date:f.date||confirmed.start_date||"", travel_class:f.class||f.travel_class||"", baggage:f.baggage||"", passengers:"" }))
-   : [{ airline:"", flight_no:"", pnr:"", from:"", to:"", date:confirmed.start_date||"", travel_class:"", baggage:"", passengers:"" }];
-  const hotel_stays = Array.isArray(confirmed.hotels) && confirmed.hotels.length
-   ? confirmed.hotels.map(h => ({ hotel:h.name||h.hotel||"", destination:h.destination||confirmed.destination||"", room_type:h.room_type||"", meal_plan:h.meals||h.meal_plan||"", check_in:h.check_in||confirmed.start_date||"", check_out:h.check_out||confirmed.end_date||"", booking_ref:h.booking_ref||"" }))
-   : [{ hotel:"", destination:confirmed.destination||"", room_type:"", meal_plan:"", check_in:confirmed.start_date||"", check_out:confirmed.end_date||"", booking_ref:"" }];
-  const transfers = [{ pickup_from:"", drop_to:"", date:confirmed.start_date||"", pickup_time:"", vehicle_type:"", driver_name:"", driver_contact:"" }];
-  setModal({ type:"voucher", title:`Voucher — ${lead.name} (from Itinerary)`, lead, data:{
-   voucher_no: vno, voucher_type:"Package", client_name: lead.name,
-   destination: confirmed.destination||lead.destination||"",
-   package_title: confirmed.title||`${confirmed.destination} Package`,
-   travel_date: confirmed.start_date||lead.travel_date||"",
-   return_date: confirmed.end_date||lead.end_date||"",
-   duration: confirmed.duration||(confirmed.start_date&&confirmed.end_date?"":"")||"",
-   adults: Number(lead.pax)||1, kids: Number(lead.kids)||0,
-   flights, hotel_stays, transfers,
-   inclusions: Array.isArray(confirmed.inclusions)?confirmed.inclusions:[],
-   exclusions: Array.isArray(confirmed.exclusions)?confirmed.exclusions:[],
-   activities: (confirmed.days||[]).slice(0,3).map(d=>d.title||"").filter(Boolean).join(", "),
-   special_notes: confirmed.special_instructions||"",
-   emergency_contact: bizSettings.emergency_contact||"+91-9999999999",
-  }});
+  closeModal();
+  toast$("AI is extracting voucher details from itinerary…");
+  // Build full text representation of itinerary for AI
+  const lines = [];
+  if (confirmed.title) lines.push(`Trip: ${confirmed.title}`);
+  if (confirmed.destination) lines.push(`Destination: ${confirmed.destination}`);
+  if (confirmed.start_date) lines.push(`Start: ${confirmed.start_date}`);
+  if (confirmed.end_date) lines.push(`End: ${confirmed.end_date}`);
+  if (confirmed.duration) lines.push(`Duration: ${confirmed.duration}`);
+  if (confirmed.flights?.length) lines.push(`\nFlights:\n${JSON.stringify(confirmed.flights,null,2)}`);
+  if (confirmed.hotels?.length) lines.push(`\nHotels:\n${JSON.stringify(confirmed.hotels,null,2)}`);
+  if (confirmed.inclusions?.length) lines.push(`\nInclusions: ${Array.isArray(confirmed.inclusions)?confirmed.inclusions.join(", "):confirmed.inclusions}`);
+  if (confirmed.exclusions?.length) lines.push(`\nExclusions: ${Array.isArray(confirmed.exclusions)?confirmed.exclusions.join(", "):confirmed.exclusions}`);
+  if (confirmed.special_instructions) lines.push(`\nSpecial Instructions: ${confirmed.special_instructions}`);
+  if (confirmed.days?.length) {
+   lines.push(`\nDay-wise Details:`);
+   confirmed.days.forEach(d => {
+    lines.push(`Day ${d.day}${d.date?` (${d.date})`:""}${d.place?` - ${d.place}`:""}${d.title?`: ${d.title}`:""}`);
+    if (d.hotel) lines.push(`  Hotel: ${d.hotel}`);
+    if (d.activity) lines.push(`  Activity: ${d.activity}`);
+    if (d.cab||d.driver_name) lines.push(`  Transfer: ${d.cab||""} driver:${d.driver_name||""} ${d.driver_phone||""} pickup:${d.pickup_point||""} ${d.pickup_time||""}`);
+    if (d.notes) lines.push(`  Notes: ${d.notes}`);
+   });
+  }
+  if (confirmed.notes) lines.push(`\nNotes: ${confirmed.notes}`);
+  try {
+   const raw = await askClaudeJSON(
+    `Generate a travel voucher JSON for Safarnaama Holidays.
+Client: ${lead.name||"Guest"} | Destination: ${confirmed.destination||lead.destination||""} | Adults: ${lead.pax||2} | Kids: ${lead.kids||0}
+
+=== CONFIRMED ITINERARY (extract all voucher details from this) ===
+${lines.join("\n")}
+=== END OF ITINERARY ===
+
+Return ONLY valid JSON (no markdown, no explanation):
+{
+  "voucher_type": "Package",
+  "package_title": "",
+  "travel_date": "YYYY-MM-DD",
+  "return_date": "YYYY-MM-DD",
+  "duration": "",
+  "flights": [{"airline":"","flight_no":"","pnr":"","from":"","to":"","date":"YYYY-MM-DD","travel_class":"","baggage":"","passengers":""}],
+  "hotel_stays": [{"hotel":"","destination":"","room_type":"","meal_plan":"","check_in":"YYYY-MM-DD","check_out":"YYYY-MM-DD","booking_ref":""}],
+  "transfers": [{"pickup_from":"","drop_to":"","date":"YYYY-MM-DD","pickup_time":"","vehicle_type":"","driver_name":"","driver_contact":""}],
+  "inclusions": [],
+  "exclusions": [],
+  "activities": "",
+  "special_notes": ""
+}
+Extract every detail from the itinerary. Leave as empty string only if truly not mentioned. For hotels extract from both hotels array and day-wise hotel fields. For transfers extract from day-wise cab/driver fields.`
+   );
+   const vno = `VCH-${Date.now().toString().slice(-6)}`;
+   const data = normalizeVoucherData({
+    ...raw,
+    voucher_no: vno,
+    client_name: lead.name,
+    destination: confirmed.destination||lead.destination||"",
+    adults: Number(lead.pax)||1,
+    kids: Number(lead.kids)||0,
+    emergency_contact: bizSettings.emergency_contact||"+91-9999999999",
+   });
+   setModal({ type:"voucher", title:`Voucher — ${lead.name} (from Itinerary)`, lead, data });
+   toast$("Voucher pre-filled from itinerary ✓");
+  } catch(e) {
+   toast$("AI extraction failed: "+e.message+". Opening manual form.", true);
+   const vno = `VCH-${Date.now().toString().slice(-6)}`;
+   setModal({ type:"voucher", title:`Voucher — ${lead.name}`, lead, data: normalizeVoucherData({
+    voucher_no: vno, voucher_type:"Package", client_name: lead.name,
+    destination: confirmed.destination||lead.destination||"",
+    package_title: confirmed.title||"", travel_date: confirmed.start_date||"",
+    return_date: confirmed.end_date||"", adults: Number(lead.pax)||1, kids: Number(lead.kids)||0,
+    inclusions: Array.isArray(confirmed.inclusions)?confirmed.inclusions:[],
+    exclusions: Array.isArray(confirmed.exclusions)?confirmed.exclusions:[],
+    emergency_contact: bizSettings.emergency_contact||"+91-9999999999",
+   })});
+  }
  };
  const doManualVoucher = (lead, voucher_type="Hotel") => {
   const vno = `VCH-${Date.now().toString().slice(-6)}`;
