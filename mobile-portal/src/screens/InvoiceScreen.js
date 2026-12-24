@@ -7,6 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, s } from "../theme";
 import { portal } from "../api";
 import { API_URL } from "../config";
+import { AppHeader } from "../../App";
 
 function InvoiceCard({ invoice }) {
   const paid = invoice.payment_status === "Paid" || invoice.paid;
@@ -83,13 +84,12 @@ export default function InvoiceScreen({ onLogout }) {
   useFocusEffect(useCallback(() => { load(); }, []));
 
   return (
+    <View style={s.screen}>
+      <AppHeader title="My Invoices" onLogout={onLogout} />
     <ScrollView
-      style={s.screen}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={colors.brand} />}
     >
-      <View style={styles.header}>
-        <Text style={s.h1}>My Invoices</Text>
-      </View>
+      <View style={{ height: 8 }} />
       {invoices.length === 0 && !loading ? (
         <View style={[s.center, { marginTop: 80 }]}>
           <Ionicons name="receipt-outline" size={56} color={colors.textMuted} />
@@ -103,6 +103,7 @@ export default function InvoiceScreen({ onLogout }) {
       )}
       <View style={{ height: 24 }} />
     </ScrollView>
+    </View>
   );
 }
 

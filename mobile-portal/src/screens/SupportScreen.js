@@ -7,6 +7,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, s } from "../theme";
 import { portal } from "../api";
+import { AppHeader } from "../../App";
 
 function TicketCard({ ticket }) {
   const open = ticket.status === "Open" || ticket.status === "In Progress";
@@ -80,6 +81,7 @@ export default function SupportScreen({ onLogout }) {
 
   return (
     <View style={s.screen}>
+      <AppHeader title="Support" onLogout={onLogout} />
       <View style={styles.header}>
         <Text style={s.h1}>Support</Text>
         <TouchableOpacity style={styles.newBtn} onPress={() => setShowNew(true)}>

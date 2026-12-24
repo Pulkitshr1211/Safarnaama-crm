@@ -6,6 +6,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, s } from "../theme";
 import { portal } from "../api";
+import { AppHeader } from "../../App";
 
 function InfoChip({ icon, label }) {
   return (
@@ -36,9 +37,10 @@ export default function TripScreen({ onLogout }) {
   const load = async () => {
     setLoading(true);
     try {
-      const data = await portal.trips();
-      const list = Array.isArray(data) ? data : (data.trips || []);
-      setTrips(list);
+      const data = await portal.trip();
+      // endpoint returns single trip object or null
+      if (data && data.id) setTrips([data]);
+      else setTrips([]);
     } catch (e) {
       if (e.message === "UNAUTHORIZED") onLogout();
     } finally {
@@ -52,19 +54,23 @@ export default function TripScreen({ onLogout }) {
 
   if (!loading && trips.length === 0) {
     return (
-      <View style={[s.screen, s.center]}>
-        <Ionicons name="airplane-outline" size={56} color={colors.textMuted} />
-        <Text style={[s.h3, { marginTop: 14, color: colors.textSub }]}>No trips yet</Text>
-        <Text style={[s.sub, { marginTop: 6, textAlign: "center", paddingHorizontal: 32 }]}>
-          Your upcoming trip details will appear here once confirmed.
-        </Text>
+      <View style={s.screen}>
+        <AppHeader title="My Trip" onLogout={onLogout} />
+        <View style={[s.center, { flex: 1 }]}>
+          <Ionicons name="airplane-outline" size={56} color={colors.textMuted} />
+          <Text style={[s.h3, { marginTop: 14, color: colors.textSub }]}>No active trip</Text>
+          <Text style={[s.sub, { marginTop: 6, textAlign: "center", paddingHorizontal: 32 }]}>
+            Your upcoming trip details will appear here once confirmed.
+          </Text>
+        </View>
       </View>
     );
   }
 
   return (
+    <View style={s.screen}>
+      <AppHeader title="My Trip" onLogout={onLogout} />
     <ScrollView
-      style={s.screen}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={colors.brand} />}
     >
       {/* Trip selector tabs */}
@@ -176,6 +182,7 @@ export default function TripScreen({ onLogout }) {
       )}
       <View style={{ height: 24 }} />
     </ScrollView>
+    </View>
   );
 }
 
