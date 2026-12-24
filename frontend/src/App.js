@@ -6089,6 +6089,11 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
  const [previewPortal, setPreviewPortal] = useState(null);
  const [logoPreview, setLogoPreview] = useState("");
  const [managePlanId, setManagePlanId] = useState(null); // portal id whose plan panel is open
+ const [buildingPortal, setBuildingPortal] = useState(null);
+ const [wbTab, setWbTab] = useState("branding");
+ const [wbData, setWbData] = useState({});
+ const [wbPkgs, setWbPkgs] = useState([]);
+ const [wbPkgForm, setWbPkgForm] = useState(null);
 
  const setF = (key, val) => setForm(p => ({ ...p, [key]: val }));
  const toggleModule = mod => setF("modules", form.modules.includes(mod) ? form.modules.filter(m=>m!==mod) : [...form.modules, mod]);
@@ -6157,13 +6162,49 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
 
  const updatePortalPlan = (portalId, plan, features) => {
   setWhiteLabels(p => p.map(w => w.id === portalId ? { ...w, plan, features, updated_at:today() } : w));
-  // also sync to backend if the portal has a matching tenant record
   fetch("/api/tenant/plan", {
    method:"PATCH",
    headers:{"Content-Type":"application/json"},
    body:JSON.stringify({ tenant_id:portalId, plan, features }),
   }).catch(()=>{});
   toast$(`Plan updated to ${plan}`);
+ };
+
+ const openBuilder = wl => {
+  const wc = wl.website_config || {};
+  setBuildingPortal(wl);
+  setWbData({
+   theme: wc.theme || "voyage",
+   primary_color: wc.primary_color || wl.primary_color || "#1A6B8A",
+   accent_color: wc.accent_color || wl.accent_color || "#4FC3F7",
+   company_name: wc.company_name || wl.company_name || "",
+   tagline: wc.tagline || wl.tagline || "",
+   logo_url: wc.logo_url || wl.logo_url || "",
+   stats_tag: wc.stats_tag || "",
+   hero_headline: wc.hero_headline || "",
+   hero_sub: wc.hero_sub || "",
+   hero_cta: wc.hero_cta || "",
+   hero_image: wc.hero_image || "",
+   stats: wc.stats || [],
+   about_title: wc.about_title || "",
+   about_text: wc.about_text || "",
+   phone: wc.phone || wl.contact_phone || "",
+   email: wc.email || wl.contact_email || "",
+   whatsapp: wc.whatsapp || "",
+   address: wc.address || wl.address || "",
+   instagram: wc.instagram || "",
+   facebook: wc.facebook || "",
+  });
+  setWbPkgs(wc.packages || []);
+  setWbPkgForm(null);
+  setWbTab("branding");
+  setView("build_website");
+ };
+
+ const saveWebsite = () => {
+  const website_config = { ...wbData, packages: wbPkgs };
+  setWhiteLabels(p => p.map(w => w.id === buildingPortal.id ? { ...w, website_config, updated_at:today() } : w));
+  toast$("Website config saved!");
  };
 
  const downloadConfig = wl => {
@@ -6324,6 +6365,7 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
         <Btn v="secondary" s={{ fontSize:11,padding:"4px 10px" }} icon="download" onClick={()=>downloadConfig(wl)}>Download Config</Btn>
         <Btn v="secondary" s={{ fontSize:11,padding:"4px 10px" }} icon="copy" onClick={()=>copyEmbed(wl)}>Embed Snippet</Btn>
         {isAdmin && <Btn v="ghost" s={{ fontSize:11,padding:"4px 10px",color:"#8B5CF6",borderColor:"#8B5CF644" }} icon="edit" onClick={()=>setManagePlanId(managePlanId===wl.id?null:wl.id)}>Manage Plan</Btn>}
+        {isAdmin && (!wl.plan || ["growth","enterprise"].includes(wl.plan)) && <Btn v="ghost" s={{ fontSize:11,padding:"4px 10px",color:"#059669",borderColor:"#05966944" }} icon="globe" onClick={()=>openBuilder(wl)}>Build Website</Btn>}
         {isAdmin && <Btn v="ghost" s={{ fontSize:11,padding:"4px 10px" }} icon="edit" onClick={()=>editPortal(wl)}>Edit</Btn>}
         {isAdmin && <Btn v="danger" s={{ fontSize:11,padding:"4px 10px" }} onClick={()=>deletePortal(wl.id)}>Delete</Btn>}
        </div>
@@ -6399,6 +6441,265 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
    {previewPortal && <PreviewModal wl={previewPortal} onClose={()=>setPreviewPortal(null)}/>}
   </div>
  );
+
+ // ── WEBSITE BUILDER VIEW ─────────────────────────────────────────────────────
+ if (view === "build_website" && buildingPortal) {
+  const th = { primary: wbData.primary_color || "#1A6B8A", accent: wbData.accent_color || "#4FC3F7" };
+  const WB_TABS = [
+   {id:"branding",label:"🎨 Branding"},{id:"hero",label:"🖼️ Hero"},
+   {id:"packages",label:"📦 Packages"},{id:"contact",label:"📞 Contact & About"},{id:"preview",label:"👁️ Preview"},
+  ];
+  const F2 = ({label,children,req}) => <div style={{marginBottom:10}}><label style={{display:"block",fontSize:10,color:"#64748B",fontWeight:700,textTransform:"uppercase",letterSpacing:.8,marginBottom:5}}>{label}{req&&<span style={{color:"#EF4444"}}> *</span>}</label>{children}</div>;
+  return (
+   <div style={{maxWidth:1000}}>
+    <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:20}}>
+     <Btn v="ghost" s={{padding:"5px 8px"}} icon="close" onClick={()=>{setView("list");setBuildingPortal(null);}}>Back</Btn>
+     <div>
+      <div style={{fontSize:15,fontWeight:700,color:"#0F172A",fontFamily:"'Playfair Display',serif"}}>🌐 Website Builder — {buildingPortal.company_name}</div>
+      <div style={{fontSize:12,color:"#64748B",marginTop:1}}>Customize the public website for this travel agency</div>
+     </div>
+     <div style={{marginLeft:"auto",display:"flex",gap:8}}>
+      {buildingPortal.website_url && <a href={buildingPortal.website_url} target="_blank" rel="noopener noreferrer" style={{display:"inline-flex",alignItems:"center",gap:6,background:"#F2F6FB",border:"1px solid #E6ECF5",color:"#1A6B8A",borderRadius:8,padding:"6px 12px",fontSize:11,fontWeight:600,textDecoration:"none"}}>🔗 View Live Site</a>}
+      <Btn v="success" icon="check" onClick={saveWebsite}>Save Website</Btn>
+     </div>
+    </div>
+
+    <div style={{display:"flex",gap:4,background:"#F1F5F9",borderRadius:10,padding:4,marginBottom:20,flexWrap:"wrap"}}>
+     {WB_TABS.map(t=>(
+      <button key={t.id} onClick={()=>setWbTab(t.id)} style={{padding:"8px 14px",borderRadius:7,border:"none",cursor:"pointer",background:wbTab===t.id?th.primary:"transparent",color:wbTab===t.id?"#fff":"#475569",fontSize:12,fontWeight:wbTab===t.id?600:400,transition:"all .15s"}}>{t.label}</button>
+     ))}
+    </div>
+
+    {wbTab==="branding" && (
+     <div style={{display:"grid",gap:14}}>
+      <div style={{background:"#fff",border:"1px solid #E6ECF5",borderRadius:12,padding:18}}>
+       <div style={{fontWeight:700,color:"#0F172A",fontSize:12,marginBottom:14}}>Theme Style</div>
+       <div style={{display:"flex",gap:10}}>
+        {[{id:"voyage",color:"#1A6B8A",label:"Voyage · Blue & Gold"},{id:"trek",color:"#5C3D2E",label:"Trek · Earthy & Warm"},{id:"luxe",color:"#18181B",label:"Luxe · Minimal Luxury"}].map(tid=>{
+         const on=wbData.theme===tid.id;
+         return <button key={tid.id} onClick={()=>setWbData(p=>({...p,theme:tid.id}))} style={{flex:1,padding:"14px 10px",borderRadius:10,border:`2px solid ${on?tid.color:"#E6ECF5"}`,background:on?tid.color+"11":"#FAFAFA",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>
+          <div style={{width:36,height:36,background:tid.color,borderRadius:8}}/>
+          <div style={{fontSize:11,fontWeight:on?700:500,color:on?tid.color:"#475569",textAlign:"center"}}>{tid.label}</div>
+          {on&&<div style={{fontSize:9,color:tid.color,fontWeight:700}}>SELECTED ✓</div>}
+         </button>;
+        })}
+       </div>
+      </div>
+      <div style={{background:"#fff",border:"1px solid #E6ECF5",borderRadius:12,padding:18}}>
+       <div style={{fontWeight:700,color:"#0F172A",fontSize:12,marginBottom:14}}>Brand Colors</div>
+       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+        {[["primary_color","Primary Color"],["accent_color","Accent Color"]].map(([k,lbl])=>(
+         <div key={k}><label style={{display:"block",fontSize:10,color:"#64748B",fontWeight:700,textTransform:"uppercase",letterSpacing:.8,marginBottom:6}}>{lbl}</label>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+           <input type="color" value={wbData[k]||"#1A6B8A"} onChange={e=>setWbData(p=>({...p,[k]:e.target.value}))} style={{width:36,height:36,padding:0,border:"1px solid #D5E1EE",borderRadius:6,cursor:"pointer"}}/>
+           <Inp value={wbData[k]||""} onChange={e=>setWbData(p=>({...p,[k]:e.target.value}))} style={{fontSize:11}}/>
+          </div>
+         </div>
+        ))}
+       </div>
+      </div>
+      <div style={{background:"#fff",border:"1px solid #E6ECF5",borderRadius:12,padding:18}}>
+       <div style={{fontWeight:700,color:"#0F172A",fontSize:12,marginBottom:14}}>Company Branding</div>
+       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+        <F2 label="Company Name"><Inp value={wbData.company_name||""} onChange={e=>setWbData(p=>({...p,company_name:e.target.value}))}/></F2>
+        <F2 label="Tagline"><Inp value={wbData.tagline||""} onChange={e=>setWbData(p=>({...p,tagline:e.target.value}))}/></F2>
+        <F2 label="Logo URL"><Inp value={wbData.logo_url||""} onChange={e=>setWbData(p=>({...p,logo_url:e.target.value}))} placeholder="https://...logo.png"/></F2>
+        <F2 label="Stats Tagline"><Inp value={wbData.stats_tag||""} onChange={e=>setWbData(p=>({...p,stats_tag:e.target.value}))} placeholder="Trusted by 5000+ travellers"/></F2>
+       </div>
+      </div>
+     </div>
+    )}
+
+    {wbTab==="hero" && (
+     <div style={{background:"#fff",border:"1px solid #E6ECF5",borderRadius:12,padding:18,display:"grid",gap:12}}>
+      <div style={{fontWeight:700,color:"#0F172A",fontSize:12,marginBottom:4}}>Hero Section</div>
+      <F2 label="Main Headline"><Inp value={wbData.hero_headline||""} onChange={e=>setWbData(p=>({...p,hero_headline:e.target.value}))} placeholder="Discover the World with Us"/></F2>
+      <F2 label="Sub-headline"><TA value={wbData.hero_sub||""} onChange={e=>setWbData(p=>({...p,hero_sub:e.target.value}))} placeholder="Personalised travel experiences crafted just for you..." style={{minHeight:70}}/></F2>
+      <F2 label="CTA Button Text"><Inp value={wbData.hero_cta||""} onChange={e=>setWbData(p=>({...p,hero_cta:e.target.value}))} placeholder="Explore Our Packages"/></F2>
+      <F2 label="Hero Background Image URL"><Inp value={wbData.hero_image||""} onChange={e=>setWbData(p=>({...p,hero_image:e.target.value}))} placeholder="https://images.unsplash.com/..."/></F2>
+      <div style={{background:"#F6F8FC",border:"1px solid #E6ECF5",borderRadius:8,padding:12}}>
+       <div style={{fontSize:11,fontWeight:700,color:"#475569",marginBottom:10}}>Stats Bar (shown below hero)</div>
+       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+        {[0,1,2,3].map(i=>{
+         const stats=wbData.stats||[];
+         return <div key={i} style={{display:"flex",gap:8}}>
+          <Inp value={stats[i]?.value||""} onChange={e=>{const s=[...stats]; while(s.length<=i)s.push({}); s[i]={...s[i],value:e.target.value}; setWbData(p=>({...p,stats:s}));}} placeholder="8,500+" style={{flex:1,fontSize:11}}/>
+          <Inp value={stats[i]?.label||""} onChange={e=>{const s=[...stats]; while(s.length<=i)s.push({}); s[i]={...s[i],label:e.target.value}; setWbData(p=>({...p,stats:s}));}} placeholder="Happy Travellers" style={{flex:2,fontSize:11}}/>
+         </div>;
+        })}
+       </div>
+      </div>
+     </div>
+    )}
+
+    {wbTab==="packages" && (
+     <div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+       <div style={{fontSize:12,fontWeight:700,color:"#0F172A"}}>Tour Packages ({wbPkgs.length})</div>
+       <Btn icon="plus" onClick={()=>setWbPkgForm({title:"",duration:"",price:"",dest:"",description:"",image_url:"",badge:""})}>Add Package</Btn>
+      </div>
+      {wbPkgForm!==null&&(
+       <div style={{background:"#F8F5FF",border:"1px solid #8B5CF644",borderRadius:12,padding:16,marginBottom:16}}>
+        <div style={{fontWeight:700,color:"#8B5CF6",fontSize:12,marginBottom:12}}>{wbPkgForm.id?"Edit Package":"New Package"}</div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
+         <F2 label="Title" req><Inp value={wbPkgForm.title||""} onChange={e=>setWbPkgForm(p=>({...p,title:e.target.value}))} placeholder="Bali 7 Days"/></F2>
+         <F2 label="Duration"><Inp value={wbPkgForm.duration||""} onChange={e=>setWbPkgForm(p=>({...p,duration:e.target.value}))} placeholder="7 Days / 6 Nights"/></F2>
+         <F2 label="Price"><Inp value={wbPkgForm.price||""} onChange={e=>setWbPkgForm(p=>({...p,price:e.target.value}))} placeholder="₹49,999 per person"/></F2>
+         <F2 label="Badge"><Inp value={wbPkgForm.badge||""} onChange={e=>setWbPkgForm(p=>({...p,badge:e.target.value}))} placeholder="Bestseller / Popular"/></F2>
+         <F2 label="Destination"><Inp value={wbPkgForm.dest||""} onChange={e=>setWbPkgForm(p=>({...p,dest:e.target.value}))} placeholder="Bali · Ubud · Seminyak"/></F2>
+         <F2 label="Image URL"><Inp value={wbPkgForm.image_url||""} onChange={e=>setWbPkgForm(p=>({...p,image_url:e.target.value}))} placeholder="https://images.unsplash.com/..."/></F2>
+        </div>
+        <F2 label="Description"><TA value={wbPkgForm.description||""} onChange={e=>setWbPkgForm(p=>({...p,description:e.target.value}))} placeholder="A memorable journey..." style={{minHeight:60}}/></F2>
+        <F2 label="Highlights (comma separated)"><Inp value={wbPkgForm.highlights||""} onChange={e=>setWbPkgForm(p=>({...p,highlights:e.target.value}))} placeholder="Hotel stay, Guided tours, Transfers"/></F2>
+        <div style={{display:"flex",gap:8,marginTop:12}}>
+         <Btn v="success" icon="check" onClick={()=>{
+          if(!wbPkgForm.title) return toast$("Title required",true);
+          if(wbPkgForm.id){setWbPkgs(p=>p.map(x=>x.id===wbPkgForm.id?wbPkgForm:x));}
+          else{setWbPkgs(p=>[...p,{...wbPkgForm,id:`wpkg${Date.now()}`}]);}
+          setWbPkgForm(null); toast$("Package saved!");
+         }}>Save Package</Btn>
+         <Btn v="secondary" onClick={()=>setWbPkgForm(null)}>Cancel</Btn>
+        </div>
+       </div>
+      )}
+      {wbPkgs.length===0&&wbPkgForm===null&&(
+       <div style={{textAlign:"center",padding:"40px 20px",background:"#fff",border:"1px dashed #D5E1EE",borderRadius:12}}>
+        <div style={{fontSize:32,marginBottom:8}}>📦</div>
+        <div style={{fontWeight:600,color:"#0F172A",marginBottom:4}}>No packages yet</div>
+        <div style={{fontSize:12,color:"#64748B"}}>Add tour packages that will appear on the client's website</div>
+       </div>
+      )}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(260px,1fr))",gap:12}}>
+       {wbPkgs.map((pkg,idx)=>(
+        <div key={pkg.id||idx} style={{background:"#fff",border:"1px solid #E6ECF5",borderRadius:12,overflow:"hidden"}}>
+         {pkg.image_url?<img src={pkg.image_url} alt="" style={{width:"100%",height:130,objectFit:"cover"}} onError={e=>e.target.style.display="none"}/>:<div style={{width:"100%",height:130,background:`linear-gradient(135deg,${th.primary},${th.accent})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:36}}>✈️</div>}
+         <div style={{padding:"12px 14px"}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:4}}>
+           <div style={{fontWeight:700,fontSize:13,color:"#0F172A"}}>{pkg.title}</div>
+           {pkg.badge&&<span style={{fontSize:9,background:th.primary+"18",color:th.primary,border:`1px solid ${th.primary}33`,borderRadius:4,padding:"1px 6px",fontWeight:700}}>{pkg.badge}</span>}
+          </div>
+          {pkg.dest&&<div style={{fontSize:11,color:"#64748B"}}>📍 {pkg.dest}</div>}
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:8}}>
+           <span style={{fontSize:12,fontWeight:700,color:th.primary}}>{pkg.price}</span>
+           <span style={{fontSize:10,color:"#94A3B8"}}>{pkg.duration}</span>
+          </div>
+          <div style={{display:"flex",gap:6,marginTop:10}}>
+           <Btn v="ghost" s={{fontSize:10,padding:"3px 8px",flex:1}} icon="edit" onClick={()=>setWbPkgForm(pkg)}>Edit</Btn>
+           <Btn v="danger" s={{fontSize:10,padding:"3px 8px"}} onClick={()=>{setWbPkgs(p=>p.filter((_,i)=>i!==idx)); toast$("Package removed");}}>Delete</Btn>
+          </div>
+         </div>
+        </div>
+       ))}
+      </div>
+     </div>
+    )}
+
+    {wbTab==="contact" && (
+     <div style={{display:"grid",gap:14}}>
+      <div style={{background:"#fff",border:"1px solid #E6ECF5",borderRadius:12,padding:18}}>
+       <div style={{fontWeight:700,color:"#0F172A",fontSize:12,marginBottom:14}}>About Section</div>
+       <F2 label="About Title"><Inp value={wbData.about_title||""} onChange={e=>setWbData(p=>({...p,about_title:e.target.value}))} placeholder={`Why Choose ${wbData.company_name||buildingPortal.company_name}?`}/></F2>
+       <F2 label="About Text"><TA value={wbData.about_text||""} onChange={e=>setWbData(p=>({...p,about_text:e.target.value}))} placeholder="We are passionate travel experts..." style={{minHeight:100}}/></F2>
+      </div>
+      <div style={{background:"#fff",border:"1px solid #E6ECF5",borderRadius:12,padding:18}}>
+       <div style={{fontWeight:700,color:"#0F172A",fontSize:12,marginBottom:14}}>Contact Details</div>
+       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+        <F2 label="Phone"><Inp value={wbData.phone||""} onChange={e=>setWbData(p=>({...p,phone:e.target.value}))} placeholder="+91 98765 43210"/></F2>
+        <F2 label="Email"><Inp value={wbData.email||""} onChange={e=>setWbData(p=>({...p,email:e.target.value}))} placeholder="info@agency.com"/></F2>
+        <F2 label="WhatsApp"><Inp value={wbData.whatsapp||""} onChange={e=>setWbData(p=>({...p,whatsapp:e.target.value}))} placeholder="919876543210"/></F2>
+        <F2 label="Address"><Inp value={wbData.address||""} onChange={e=>setWbData(p=>({...p,address:e.target.value}))} placeholder="123 Travel Street, Mumbai"/></F2>
+        <F2 label="Instagram URL"><Inp value={wbData.instagram||""} onChange={e=>setWbData(p=>({...p,instagram:e.target.value}))} placeholder="https://instagram.com/agency"/></F2>
+        <F2 label="Facebook URL"><Inp value={wbData.facebook||""} onChange={e=>setWbData(p=>({...p,facebook:e.target.value}))} placeholder="https://facebook.com/agency"/></F2>
+       </div>
+      </div>
+     </div>
+    )}
+
+    {wbTab==="preview" && (()=>{
+     const themeColors={voyage:{primary:"#1A6B8A",accent:"#D4A017"},trek:{primary:"#5C3D2E",accent:"#2D6A4F"},luxe:{primary:"#18181B",accent:"#C9A96E"}};
+     const tClrs=themeColors[wbData.theme||"voyage"];
+     const compName=wbData.company_name||buildingPortal.company_name||"Agency";
+     const logoUrl=wbData.logo_url||buildingPortal.logo_url;
+     const previewPkgs=wbPkgs.slice(0,3);
+     return (
+      <div style={{background:"#E5E7EB",borderRadius:12,padding:12}}>
+       <div style={{fontSize:11,color:"#6B7280",marginBottom:8,textAlign:"center",fontWeight:600}}>WEBSITE PREVIEW</div>
+       <div style={{background:"#fff",borderRadius:10,overflow:"hidden",boxShadow:"0 8px 30px rgba(0,0,0,.15)"}}>
+        <div style={{background:"rgba(255,255,255,.97)",borderBottom:"1px solid #E2E8F0",padding:"12px 24px",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+         <div style={{display:"flex",alignItems:"center",gap:10}}>
+          {logoUrl?<img src={logoUrl} alt="" style={{height:32,maxWidth:100,objectFit:"contain"}} onError={e=>e.target.style.display="none"}/>:<div style={{width:32,height:32,background:`linear-gradient(135deg,${tClrs.primary},${tClrs.accent})`,borderRadius:8,display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:700,fontSize:14}}>{compName[0]}</div>}
+          <div>
+           <div style={{fontWeight:700,fontSize:13,color:"#0F172A"}}>{compName}</div>
+           <div style={{fontSize:9,color:tClrs.primary,letterSpacing:1,textTransform:"uppercase"}}>{wbData.tagline||buildingPortal.tagline||"Travel Agency"}</div>
+          </div>
+         </div>
+         <div style={{display:"flex",gap:16}}>
+          {["Home","Packages","About","Contact"].map(n=><span key={n} style={{fontSize:11,color:"#475569",cursor:"pointer"}}>{n}</span>)}
+          <span style={{fontSize:11,background:tClrs.primary,color:"#fff",padding:"4px 12px",borderRadius:6}}>Enquire</span>
+         </div>
+        </div>
+        <div style={{background:wbData.hero_image?`linear-gradient(160deg,rgba(0,0,0,.8),rgba(0,0,0,.45)), url(${wbData.hero_image}) center/cover no-repeat`:`linear-gradient(160deg,${tClrs.primary}EE,${tClrs.accent}99)`,padding:"60px 24px",textAlign:"center"}}>
+         <div style={{color:"#fff",fontWeight:700,fontSize:24,lineHeight:1.3,marginBottom:12}}>{wbData.hero_headline||`Discover the World with ${compName}`}</div>
+         <div style={{color:"rgba(255,255,255,.85)",fontSize:13,marginBottom:24,maxWidth:500,margin:"0 auto 24px"}}>{wbData.hero_sub||"Personalised travel experiences crafted just for you."}</div>
+         <div style={{display:"inline-block",background:tClrs.accent,color:"#fff",padding:"10px 24px",borderRadius:8,fontWeight:600,fontSize:13}}>{wbData.hero_cta||"Explore Our Packages"}</div>
+        </div>
+        {(wbData.stats||[]).some(s=>s.value)&&(
+         <div style={{background:tClrs.primary,padding:"16px 24px",display:"flex",justifyContent:"space-around"}}>
+          {(wbData.stats||[]).filter(s=>s.value).map((s,i)=>(
+           <div key={i} style={{textAlign:"center",color:"#fff"}}>
+            <div style={{fontWeight:700,fontSize:18}}>{s.value}</div>
+            <div style={{fontSize:10,opacity:.8}}>{s.label}</div>
+           </div>
+          ))}
+         </div>
+        )}
+        {previewPkgs.length>0?(
+         <div style={{padding:"32px 24px"}}>
+          <div style={{textAlign:"center",fontWeight:700,fontSize:18,color:"#0F172A",marginBottom:4}}>Our Packages</div>
+          <div style={{textAlign:"center",fontSize:12,color:"#64748B",marginBottom:20}}>Handpicked travel experiences</div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:14}}>
+           {previewPkgs.map((pkg,i)=>(
+            <div key={i} style={{border:"1px solid #E2E8F0",borderRadius:10,overflow:"hidden"}}>
+             {pkg.image_url?<img src={pkg.image_url} alt="" style={{width:"100%",height:120,objectFit:"cover"}} onError={e=>e.target.style.display="none"}/>:<div style={{width:"100%",height:120,background:`linear-gradient(135deg,${tClrs.primary},${tClrs.accent})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:28}}>✈️</div>}
+             <div style={{padding:"10px 12px"}}>
+              <div style={{fontWeight:700,fontSize:12,color:"#0F172A",marginBottom:2}}>{pkg.title}</div>
+              {pkg.dest&&<div style={{fontSize:10,color:"#64748B"}}>📍 {pkg.dest}</div>}
+              <div style={{display:"flex",justifyContent:"space-between",marginTop:8}}>
+               <span style={{fontWeight:700,fontSize:12,color:tClrs.primary}}>{pkg.price}</span>
+               <span style={{fontSize:10,color:"#94A3B8"}}>{pkg.duration}</span>
+              </div>
+             </div>
+            </div>
+           ))}
+          </div>
+         </div>
+        ):(
+         <div style={{padding:"32px",textAlign:"center",color:"#94A3B8",fontSize:12}}>Add packages in the Packages tab to see them here</div>
+        )}
+        <div style={{background:tClrs.primary,padding:"20px 24px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+         <div style={{color:"#fff"}}>
+          <div style={{fontWeight:700,fontSize:14}}>{compName}</div>
+          <div style={{fontSize:11,opacity:.8}}>{wbData.address||"Your Address Here"}</div>
+         </div>
+         <div style={{display:"flex",gap:16}}>
+          {wbData.phone&&<div style={{color:"#fff",fontSize:11}}>📞 {wbData.phone}</div>}
+          {wbData.email&&<div style={{color:"#fff",fontSize:11}}>✉️ {wbData.email}</div>}
+         </div>
+        </div>
+        <div style={{background:"#0F172A",padding:"10px 24px",textAlign:"center"}}>
+         <div style={{fontSize:10,color:"#64748B"}}>© 2026 {compName}. Powered by Safarnaama CRM.</div>
+        </div>
+       </div>
+       <div style={{marginTop:12,background:"#FFF7ED",border:"1px solid #FED7AA",borderRadius:8,padding:12}}>
+        <div style={{fontWeight:700,color:"#C2410C",fontSize:11,marginBottom:6}}>🚀 Deploy this website</div>
+        <div style={{fontSize:11,color:"#9A3412",lineHeight:1.6}}>1. Save → 2. Update the portal's "Deployed Website URL" field → 3. Add client domain in Railway website service → 4. Client points CNAME to Railway</div>
+       </div>
+      </div>
+     );
+    })()}
+   </div>
+  );
+ }
 
  // ── CREATE / EDIT VIEW ───────────────────────────────────────────────────────
  return (
