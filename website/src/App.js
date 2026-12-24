@@ -197,7 +197,10 @@ function Navbar({page,setPage,company,portalCustomer,onPortalClick}){
        {l}
       </button>
      ))}
-     <div style={{paddingTop:12}}>
+     <div style={{paddingTop:12,display:"flex",flexDirection:"column",gap:10}}>
+      <button onClick={()=>{onPortalClick();setOpen(false);}} style={{width:"100%",background:"none",border:`1px solid ${th.border}`,borderRadius:th.rSm,padding:"11px 16px",fontSize:14,fontWeight:600,color:th.text,cursor:"pointer",fontFamily:th.font,display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>
+       {portalCustomer?`👤 ${portalCustomer.name?.split(" ")[0]}`:"👤 My Account"}
+      </button>
       <Btn full onClick={()=>{setPage("contact");setOpen(false);window.scrollTo({top:0,behavior:"smooth"});}}>Book Now</Btn>
      </div>
     </div>
