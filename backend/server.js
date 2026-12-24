@@ -51,7 +51,7 @@ const FAST2SMS_KEY  = process.env.FAST2SMS_API_KEY;
 const CLAUDE_KEY    = process.env.ANTHROPIC_API_KEY;
 const ENQUIRY_EMAIL = process.env.ENQUIRY_EMAIL || "enquiry@SafarnaamaHolidays.com";
 const SENDGRID_FROM = process.env.SENDGRID_FROM_EMAIL || ENQUIRY_EMAIL;
-const PORTAL_URL    = process.env.PORTAL_URL || process.env.WEBSITE_URL || "https://www.safarnaamaholidays.com";
+const PORTAL_URL    = process.env.PORTAL_URL || process.env.WEBSITE_URL || "https://safarnaamaholidays.com";
 const ADMIN_EMAIL   = process.env.ADMIN_EMAIL || "admin@safarnaama.com";
 const INBOUND_SECRET = process.env.INBOUND_WEBHOOK_SECRET || "safarnaama-secret-2026";
 // Guard: only init SendGrid if a real key is supplied
