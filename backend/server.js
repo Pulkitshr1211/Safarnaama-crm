@@ -51,7 +51,7 @@ const FAST2SMS_KEY  = process.env.FAST2SMS_API_KEY;
 const CLAUDE_KEY    = process.env.ANTHROPIC_API_KEY;
 const ENQUIRY_EMAIL = process.env.ENQUIRY_EMAIL || "enquiry@SafarnaamaHolidays.com";
 const SENDGRID_FROM = process.env.SENDGRID_FROM_EMAIL || ENQUIRY_EMAIL;
-const PORTAL_URL    = process.env.PORTAL_URL || process.env.WEBSITE_URL || "https://safarnaamaholidays.com";
+const PORTAL_URL    = process.env.PORTAL_URL || process.env.WEBSITE_URL || "https://www.safarnaamaholidays.com";
 const ADMIN_EMAIL   = process.env.ADMIN_EMAIL || "admin@safarnaama.com";
 const INBOUND_SECRET = process.env.INBOUND_WEBHOOK_SECRET || "safarnaama-secret-2026";
 // Guard: only init SendGrid if a real key is supplied
@@ -1194,25 +1194,26 @@ app.patch("/api/portal/admin/trips/:id/activate", async (req, res) => {
       const { data: cust } = await supabase.from("portal_customers").select("name,email,phone").eq("id", data.customer_id).single();
       const tripName = data.title || data.destination || "your trip";
       const dates = data.start_date ? ` (${data.start_date}${data.end_date ? " to " + data.end_date : ""})` : "";
+      const loginUrl = `${PORTAL_URL}?auto_login=${signPortalToken(data.customer_id)}&goto=my-trip`;
       // Try SMS
       if (cust?.phone && send_sms) {
         try {
-          await sendSMS(cust.phone, `Hi ${cust.name||"there"}, your trip "${tripName}"${dates} is confirmed! Log in to your Safarnaama portal to view your itinerary. - Team Safarnaama`);
+          await sendSMS(cust.phone, `Hi ${cust.name||"there"}, your trip "${tripName}"${dates} has been created in your portal! Login to check details: ${PORTAL_URL} - Team Safarnaama`);
           sms_sent = true;
         } catch (e) { console.warn("[trip activate sms]", e.message); notify_error = `SMS: ${e.message}`; }
       }
       // Try email
       if (cust?.email) {
         try {
-          await sendCrmEmail(cust.email, `Your trip is confirmed — ${tripName}`,
+          await sendCrmEmail(cust.email, `Your trip has been created — ${tripName}`,
             `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px">
-              <h2 style="color:#1A6B8A;margin-bottom:8px">✈️ Your Trip is Confirmed!</h2>
+              <h2 style="color:#1A6B8A;margin-bottom:8px">✈️ Your Trip is Ready!</h2>
               <p style="color:#475569">Hi ${cust.name || "there"},</p>
-              <p style="color:#475569">Great news! Your trip <strong>${tripName}</strong> has been confirmed and is now live in your travel portal.</p>
+              <p style="color:#475569">Your trip <strong>${tripName}</strong> has been created in your portal. Login to check your day-wise itinerary and live updates.</p>
               ${data.start_date ? `<p style="color:#475569">📅 <strong>Departure:</strong> ${data.start_date}${data.end_date ? ` → ${data.end_date}` : ""}</p>` : ""}
               <div style="background:#F0F9FF;border:1px solid #BAE6FD;border-radius:10px;padding:20px;margin:24px 0;text-align:center">
-                <p style="color:#0369A1;font-weight:600;margin:0 0 12px">Log in to your portal to view your day-wise itinerary and live updates.</p>
-                <a href="${PORTAL_URL}" style="background:#1A6B8A;color:#fff;text-decoration:none;border-radius:8px;padding:10px 24px;font-weight:700;display:inline-block">View My Trip →</a>
+                <p style="color:#0369A1;font-weight:600;margin:0 0 12px">Click below to open your portal — no password needed, you'll be logged in automatically.</p>
+                <a href="${loginUrl}" style="background:#1A6B8A;color:#fff;text-decoration:none;border-radius:8px;padding:10px 24px;font-weight:700;display:inline-block">View My Trip →</a>
               </div>
               <p style="color:#94A3B8;font-size:12px">— Team Safarnaama Holidays</p>
             </div>`);
@@ -1247,10 +1248,11 @@ app.post("/api/portal/admin/trips/:id/updates", async (req, res) => {
         const { data: cust } = await supabase.from("portal_customers").select("name,email,phone").eq("id", trip.customer_id).single();
         const tripName = trip.title || trip.destination || "your trip";
         const typeLabel = { flight:"Flight Info", reminder:"Reminder", important:"Important Update", info:"Trip Update" }[update_type] || "Trip Update";
+        const updateLoginUrl = `${PORTAL_URL}?auto_login=${signPortalToken(trip.customer_id)}&goto=my-trip`;
         // SMS
         if (cust?.phone && send_sms) {
           try {
-            await sendSMS(cust.phone, `${typeLabel} on "${tripName}": ${upd.message.substring(0,100)}${upd.message.length>100?"...":""} - Safarnaama`);
+            await sendSMS(cust.phone, `${typeLabel} on "${tripName}": ${upd.message.substring(0,80)}${upd.message.length>80?"...":""} Login: ${PORTAL_URL} - Safarnaama`);
           } catch (e) { console.warn("[trip update sms]", e.message); }
         }
         // Email
@@ -1269,7 +1271,7 @@ app.post("/api/portal/admin/trips/:id/updates", async (req, res) => {
                   <div style="font-size:12px;color:#94A3B8;margin-top:10px">— ${upd.author_name}</div>
                 </div>
                 <div style="text-align:center;margin:24px 0">
-                  <a href="${PORTAL_URL}" style="background:#1A6B8A;color:#fff;text-decoration:none;border-radius:8px;padding:10px 24px;font-weight:700;display:inline-block">View Full Trip Details →</a>
+                  <a href="${updateLoginUrl}" style="background:#1A6B8A;color:#fff;text-decoration:none;border-radius:8px;padding:10px 24px;font-weight:700;display:inline-block">View Full Trip Details →</a>
                 </div>
                 <p style="color:#94A3B8;font-size:12px">— Team Safarnaama Holidays</p>
               </div>`);

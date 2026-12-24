@@ -2046,6 +2046,25 @@ export default function App(){
   }).catch(()=>{});
  },[]);
 
+ // ── Auto-login from email link (?auto_login=TOKEN&goto=my-trip) ──────────────
+ useEffect(()=>{
+  const params=new URLSearchParams(window.location.search);
+  const tok=params.get("auto_login");
+  if(!tok) return;
+  window.history.replaceState({},"",window.location.pathname); // clean URL
+  fetch("/api/portal/me",{headers:{Authorization:`Bearer ${tok}`}})
+   .then(r=>r.ok?r.json():null)
+   .then(customer=>{
+    if(!customer) return;
+    localStorage.setItem("sfn_portal_token",tok);
+    localStorage.setItem("sfn_portal_user",JSON.stringify(customer));
+    setPortalCustomer(customer);
+    setPortalPage(params.get("goto")||"my-trip");
+    setPage("portal");
+   })
+   .catch(()=>{});
+ },[]);// eslint-disable-line
+
  // ── Load portal config when running on a client's custom domain ───────────────
  useEffect(()=>{
   const h=window.location.hostname.toLowerCase();
