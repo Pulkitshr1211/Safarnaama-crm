@@ -7153,6 +7153,7 @@ function EmailConfigSection({ toast$ }) {
  const [loaded, setLoaded] = useState(false);
  const [saving, setSaving] = useState(false);
  const [testing, setTesting] = useState(false);
+ const [testingSmtp, setTestingSmtp] = useState(false);
  const [folders, setFolders] = useState([]);
  useEffect(() => {
   fetch("/api/email/config").then(r=>r.json()).then(d => {
@@ -7255,9 +7256,19 @@ function EmailConfigSection({ toast$ }) {
     <label style={lbl}>Forward Processed Quotes To (Employee Email)</label>
     <input style={inp} value={cfg.forward_email||""} onChange={e=>setCfg(p=>({...p,forward_email:e.target.value}))} placeholder="employee@yourcompany.com — receives vendor quotes after markup"/>
    </div>
-   <div style={{ display:"flex", gap:10 }}>
+   <div style={{ display:"flex", gap:10, flexWrap:"wrap" }}>
     <Btn v="success" icon="check" onClick={save} disabled={saving}>{saving?"Saving…":"Save Configuration"}</Btn>
     <Btn v="ghost" onClick={test} disabled={testing}>{testing?"Testing…":"Test IMAP Connection"}</Btn>
+    <Btn v="ghost" onClick={async()=>{
+     setTestingSmtp(true);
+     try {
+      const res = await fetch("/api/email/test-smtp", { method:"POST" });
+      let d; try { d = await res.json(); } catch { d = { error: `Non-JSON (${res.status})` }; }
+      if (res.ok) toast$(d.message || "SMTP connected ✓");
+      else toast$(d.error || "SMTP test failed", true);
+     } catch(e) { toast$(`Cannot reach backend: ${e.message}`, true); }
+     setTestingSmtp(false);
+    }} disabled={testingSmtp}>{testingSmtp?"Testing SMTP…":"Test SMTP (Sending)"}</Btn>
    </div>
   </SettingsSection>
  );

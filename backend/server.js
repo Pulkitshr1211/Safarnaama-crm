@@ -3226,6 +3226,34 @@ app.post("/api/email/test", async (req, res) => {
  }
 });
 
+// POST /api/email/test-smtp — test SMTP with TCP + auth phases
+app.post("/api/email/test-smtp", async (req, res) => {
+ const net = require("net");
+ const cfg = await getEmailCfg();
+ if (!cfg?.smtp_host) return res.status(400).json({ error: "SMTP host not configured" });
+ if (!cfg?.password)  return res.status(400).json({ error: "Password not saved — re-enter and Save Configuration first" });
+ const port = Number(cfg.smtp_port) || 465;
+ // Phase 1: TCP
+ const tcpOk = await new Promise(resolve => {
+  const sock = net.createConnection({ host: cfg.smtp_host, port });
+  sock.setTimeout(8000);
+  sock.on("connect", () => { sock.destroy(); resolve(true); });
+  sock.on("timeout", () => { sock.destroy(); resolve(false); });
+  sock.on("error",   () => { sock.destroy(); resolve(false); });
+ });
+ if (!tcpOk) return res.status(400).json({ error: `Cannot reach ${cfg.smtp_host}:${port} — port is blocked (Railway blocks outbound SMTP). Use SendGrid instead.` });
+ // Phase 2: SMTP auth via nodemailer verify
+ try {
+  const transport = buildSmtpTransport(cfg);
+  await transport.verify();
+  res.json({ success: true, message: `SMTP OK — connected to ${cfg.smtp_host}:${port}` });
+ } catch (e) {
+  console.error("[email-test-smtp]", e.message, e.response || "");
+  const detail = e.response || e.responseCode ? ` (${e.responseCode}: ${e.response})` : "";
+  res.status(400).json({ error: `TCP OK but SMTP auth failed: ${e.message}${detail}` });
+ }
+});
+
 // GET /api/email/folders — list IMAP folders (helps identify Sent folder name)
 app.get("/api/email/folders", async (req, res) => {
  try {
