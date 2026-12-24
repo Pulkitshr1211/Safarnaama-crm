@@ -1936,17 +1936,32 @@ Return JSON only — no markdown:
   if (confirmed.start_date) lines.push(`Start: ${confirmed.start_date}`);
   if (confirmed.end_date) lines.push(`End: ${confirmed.end_date}`);
   if (confirmed.duration) lines.push(`Duration: ${confirmed.duration}`);
-  if (confirmed.flights?.length) lines.push(`\nFlights:\n${JSON.stringify(confirmed.flights,null,2)}`);
-  if (confirmed.hotels?.length) lines.push(`\nHotels:\n${JSON.stringify(confirmed.hotels,null,2)}`);
-  if (confirmed.inclusions?.length) lines.push(`\nInclusions: ${Array.isArray(confirmed.inclusions)?confirmed.inclusions.join(", "):confirmed.inclusions}`);
-  if (confirmed.exclusions?.length) lines.push(`\nExclusions: ${Array.isArray(confirmed.exclusions)?confirmed.exclusions.join(", "):confirmed.exclusions}`);
+  // flights — stored as array
+  const iFlights = Array.isArray(confirmed.flights) ? confirmed.flights : [];
+  if (iFlights.length) lines.push(`\nFlights:\n${JSON.stringify(iFlights,null,2)}`);
+  // hotels — may be object {"3star":[...],"4star":[...]} or array
+  const iHotels = Array.isArray(confirmed.hotels) ? confirmed.hotels
+   : (confirmed.hotels && typeof confirmed.hotels==="object"
+     ? Object.values(confirmed.hotels).flat()
+     : []);
+  if (iHotels.length) lines.push(`\nHotels:\n${JSON.stringify(iHotels,null,2)}`);
+  // inclusions / exclusions
+  const iInc = Array.isArray(confirmed.inclusions) ? confirmed.inclusions : (confirmed.inclusions ? String(confirmed.inclusions).split('\n').filter(Boolean) : []);
+  const iExc = Array.isArray(confirmed.exclusions) ? confirmed.exclusions : (confirmed.exclusions ? String(confirmed.exclusions).split('\n').filter(Boolean) : []);
+  if (iInc.length) lines.push(`\nInclusions: ${iInc.join(", ")}`);
+  if (iExc.length) lines.push(`\nExclusions: ${iExc.join(", ")}`);
   if (confirmed.special_instructions) lines.push(`\nSpecial Instructions: ${confirmed.special_instructions}`);
+  // days — activities stored as array of strings or array of {title,...} objects
   if (confirmed.days?.length) {
-   lines.push(`\nDay-wise Details:`);
+   lines.push(`\nDay-wise Itinerary:`);
    confirmed.days.forEach(d => {
-    lines.push(`Day ${d.day}${d.date?` (${d.date})`:""}${d.place?` - ${d.place}`:""}${d.title?`: ${d.title}`:""}`);
+    const loc = d.location || d.place || "";
+    lines.push(`Day ${d.day}${d.date?` (${d.date})`:""}${loc?` — ${loc}`:""}${d.title?`: ${d.title}`:""}`);
+    const acts = Array.isArray(d.activities)
+     ? d.activities.map(a => typeof a==="object" ? (a.title||JSON.stringify(a)) : a).filter(Boolean)
+     : (d.activities ? [d.activities] : []);
+    acts.forEach(a => lines.push(`  - ${a}`));
     if (d.hotel) lines.push(`  Hotel: ${d.hotel}`);
-    if (d.activity) lines.push(`  Activity: ${d.activity}`);
     if (d.cab||d.driver_name) lines.push(`  Transfer: ${d.cab||""} driver:${d.driver_name||""} ${d.driver_phone||""} pickup:${d.pickup_point||""} ${d.pickup_time||""}`);
     if (d.notes) lines.push(`  Notes: ${d.notes}`);
    });
