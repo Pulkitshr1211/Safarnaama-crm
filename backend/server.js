@@ -51,6 +51,7 @@ const FAST2SMS_KEY  = process.env.FAST2SMS_API_KEY;
 const CLAUDE_KEY    = process.env.ANTHROPIC_API_KEY;
 const ENQUIRY_EMAIL = process.env.ENQUIRY_EMAIL || "enquiry@SafarnaamaHolidays.com";
 const SENDGRID_FROM = process.env.SENDGRID_FROM_EMAIL || ENQUIRY_EMAIL;
+const PORTAL_URL    = process.env.PORTAL_URL || process.env.WEBSITE_URL || "https://safarnaamaholidays.com";
 const ADMIN_EMAIL   = process.env.ADMIN_EMAIL || "admin@safarnaama.com";
 const INBOUND_SECRET = process.env.INBOUND_WEBHOOK_SECRET || "safarnaama-secret-2026";
 // Guard: only init SendGrid if a real key is supplied
@@ -1211,7 +1212,7 @@ app.patch("/api/portal/admin/trips/:id/activate", async (req, res) => {
               ${data.start_date ? `<p style="color:#475569">📅 <strong>Departure:</strong> ${data.start_date}${data.end_date ? ` → ${data.end_date}` : ""}</p>` : ""}
               <div style="background:#F0F9FF;border:1px solid #BAE6FD;border-radius:10px;padding:20px;margin:24px 0;text-align:center">
                 <p style="color:#0369A1;font-weight:600;margin:0 0 12px">Log in to your portal to view your day-wise itinerary and live updates.</p>
-                <a href="${process.env.FRONTEND_URL||"http://localhost:3001"}" style="background:#1A6B8A;color:#fff;text-decoration:none;border-radius:8px;padding:10px 24px;font-weight:700;display:inline-block">View My Trip →</a>
+                <a href="${PORTAL_URL}" style="background:#1A6B8A;color:#fff;text-decoration:none;border-radius:8px;padding:10px 24px;font-weight:700;display:inline-block">View My Trip →</a>
               </div>
               <p style="color:#94A3B8;font-size:12px">— Team Safarnaama Holidays</p>
             </div>`);
@@ -1268,7 +1269,7 @@ app.post("/api/portal/admin/trips/:id/updates", async (req, res) => {
                   <div style="font-size:12px;color:#94A3B8;margin-top:10px">— ${upd.author_name}</div>
                 </div>
                 <div style="text-align:center;margin:24px 0">
-                  <a href="${process.env.FRONTEND_URL||"http://localhost:3001"}" style="background:#1A6B8A;color:#fff;text-decoration:none;border-radius:8px;padding:10px 24px;font-weight:700;display:inline-block">View Full Trip Details →</a>
+                  <a href="${PORTAL_URL}" style="background:#1A6B8A;color:#fff;text-decoration:none;border-radius:8px;padding:10px 24px;font-weight:700;display:inline-block">View Full Trip Details →</a>
                 </div>
                 <p style="color:#94A3B8;font-size:12px">— Team Safarnaama Holidays</p>
               </div>`);
