@@ -7,6 +7,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, s } from "../theme";
 import { api } from "../api";
+import { AppHeader } from "../../App";
 
 function TripCard({ trip, onUpdate }) {
   const statusColor = trip.status === "Active" ? colors.success : colors.warning;
@@ -80,6 +81,7 @@ export default function TripsScreen({ onLogout }) {
 
   return (
     <View style={s.screen}>
+      <AppHeader title="Trips" onLogout={onLogout} />
       <View style={styles.header}>
         <Text style={s.h1}>Active Trips</Text>
         <Text style={styles.count}>{trips.length}</Text>

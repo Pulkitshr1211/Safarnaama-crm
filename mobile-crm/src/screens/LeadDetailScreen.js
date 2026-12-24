@@ -7,6 +7,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { colors, s, statusColor } from "../theme";
 import { api } from "../api";
+import { AppHeader } from "../../App";
 
 const STATUSES = [
   "New Enquiry", "Quoted", "Follow Up", "Negotiation",
@@ -63,6 +64,7 @@ export default function LeadDetailScreen({ route, navigation }) {
 
   return (
     <KeyboardAvoidingView style={s.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <AppHeader title={lead.name} showBack onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
         {/* Header Card */}
         <View style={[s.card, { marginTop: 12 }]}>

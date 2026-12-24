@@ -7,6 +7,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, s, statusColor } from "../theme";
 import { api } from "../api";
+import { AppHeader } from "../../App";
 
 function LeadCard({ lead, onPress }) {
   const sc = statusColor(lead.status);
@@ -69,6 +70,7 @@ export default function LeadsScreen({ navigation, onLogout }) {
 
   return (
     <View style={s.screen}>
+      <AppHeader title="Leads" onLogout={onLogout} />
       <View style={styles.header}>
         <Text style={s.h1}>Leads</Text>
         <Text style={styles.count}>{filtered.length}</Text>

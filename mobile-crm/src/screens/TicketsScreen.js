@@ -7,6 +7,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, s } from "../theme";
 import { api } from "../api";
+import { AppHeader } from "../../App";
 
 function TicketCard({ ticket, onReply }) {
   const isOpen = ticket.status === "Open" || ticket.status === "In Progress";
@@ -79,6 +80,7 @@ export default function TicketsScreen({ onLogout }) {
 
   return (
     <View style={s.screen}>
+      <AppHeader title="Tickets" onLogout={onLogout} />
       <View style={styles.header}>
         <Text style={s.h1}>Support Tickets</Text>
         {open.length > 0 && (

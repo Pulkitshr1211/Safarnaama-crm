@@ -25,10 +25,17 @@ async function req(method, path, body) {
 
 export const api = {
   login: (email, password) => req("POST", "/api/auth/login", { email, password }),
-  dashboard: () => req("GET", "/api/analytics/dashboard"),
   leads: () => req("GET", "/api/leads"),
-  updateLead: (id, data) => req("PUT", `/api/leads/${id}`, data),
-  addLeadNote: (id, note) => req("POST", `/api/leads/${id}/notes`, { note }),
+  updateLead: (id, data) => req("PATCH", `/api/leads/${id}`, data),
+  // Notes are stored on the lead's notes field — append to existing
+  addLeadNote: async (id, note) => {
+    const leads = await req("GET", "/api/leads");
+    const lead = Array.isArray(leads) ? leads.find(l => l.id == id) : null;
+    const existing = lead?.notes || "";
+    const timestamp = new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    const newNotes = existing ? `${existing}\n\n[${timestamp}] ${note}` : `[${timestamp}] ${note}`;
+    return req("PATCH", `/api/leads/${id}`, { notes: newNotes });
+  },
   trips: () => req("GET", "/api/portal/admin/trips"),
   postTripUpdate: (tripId, text, sendSms) =>
     req("POST", `/api/portal/admin/trips/${tripId}/updates`, { text, send_sms: sendSms }),

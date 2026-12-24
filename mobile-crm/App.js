@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { View, ActivityIndicator, StatusBar } from "react-native";
+import { View, Text, TouchableOpacity, ActivityIndicator, StatusBar, StyleSheet } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { getToken, clearToken } from "./src/api";
@@ -19,17 +19,41 @@ import InvoicesScreen from "./src/screens/InvoicesScreen";
 const Tab = createBottomTabNavigator();
 const LeadsStack = createNativeStackNavigator();
 
+export function AppHeader({ title, onLogout, showBack, onBack }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+      <View style={styles.headerLeft}>
+        {showBack ? (
+          <TouchableOpacity onPress={onBack} style={styles.backBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+            <Ionicons name="arrow-back" size={22} color={colors.brand} />
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.logoCircle}>
+            <Text style={styles.logoLetter}>S</Text>
+          </View>
+        )}
+        <View>
+          <Text style={styles.appName}>Safarnaama CRM</Text>
+          {title ? <Text style={styles.tabTitle}>{title}</Text> : null}
+        </View>
+      </View>
+      {onLogout && (
+        <TouchableOpacity onPress={onLogout} style={styles.logoutBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Ionicons name="log-out-outline" size={22} color={colors.textSub} />
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+}
+
 function LeadsNavigator({ onLogout }) {
   return (
-    <LeadsStack.Navigator screenOptions={{ headerTintColor: colors.brand, headerBackTitle: "Back" }}>
-      <LeadsStack.Screen name="LeadsList" options={{ headerShown: false }}>
+    <LeadsStack.Navigator screenOptions={{ headerShown: false }}>
+      <LeadsStack.Screen name="LeadsList">
         {props => <LeadsScreen {...props} onLogout={onLogout} />}
       </LeadsStack.Screen>
-      <LeadsStack.Screen
-        name="LeadDetail"
-        component={LeadDetailScreen}
-        options={({ route }) => ({ title: route.params?.lead?.name || "Lead Detail" })}
-      />
+      <LeadsStack.Screen name="LeadDetail" component={LeadDetailScreen} />
     </LeadsStack.Navigator>
   );
 }
@@ -53,8 +77,9 @@ function MainTabs({ onLogout }) {
         tabBarStyle: {
           borderTopColor: colors.border,
           backgroundColor: "#fff",
-          paddingBottom: 4,
           height: 60,
+          paddingBottom: 6,
+          paddingTop: 4,
         },
         tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
         headerShown: false,
@@ -107,12 +132,26 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar barStyle="dark-content" backgroundColor="#fff" />
       <NavigationContainer>
-        {loggedIn ? (
-          <MainTabs onLogout={logout} />
-        ) : (
-          <LoginScreen onLogin={() => setLoggedIn(true)} />
-        )}
+        {loggedIn ? <MainTabs onLogout={logout} /> : <LoginScreen onLogin={() => setLoggedIn(true)} />}
       </NavigationContainer>
     </SafeAreaProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  header: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    backgroundColor: "#fff", paddingHorizontal: 16, paddingBottom: 12,
+    borderBottomWidth: 1, borderBottomColor: colors.border,
+  },
+  headerLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
+  logoCircle: {
+    width: 34, height: 34, borderRadius: 17, backgroundColor: colors.brand,
+    alignItems: "center", justifyContent: "center",
+  },
+  logoLetter: { fontSize: 16, fontWeight: "800", color: "#fff" },
+  appName: { fontSize: 15, fontWeight: "800", color: colors.brand, lineHeight: 20 },
+  tabTitle: { fontSize: 11, color: colors.textMuted, fontWeight: "500" },
+  backBtn: { padding: 4, marginRight: 2 },
+  logoutBtn: { padding: 6 },
+});

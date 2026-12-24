@@ -1,11 +1,12 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useState, useCallback } from "react";
 import {
-  View, Text, ScrollView, RefreshControl, TouchableOpacity, StyleSheet,
+  View, Text, ScrollView, RefreshControl, StyleSheet,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, s } from "../theme";
 import { api } from "../api";
+import { AppHeader } from "../../App";
 
 function StatCard({ icon, label, value, color, bg }) {
   return (
@@ -17,15 +18,45 @@ function StatCard({ icon, label, value, color, bg }) {
   );
 }
 
+function computeStats(leads, invoices) {
+  const total = leads.length;
+  const confirmed = leads.filter(l => (l.status || "").toLowerCase().includes("confirm")).length;
+  const followup = leads.filter(l => {
+    const st = (l.status || "").toLowerCase();
+    return st.includes("follow") || st.includes("quoted") || st.includes("negotiat");
+  }).length;
+  const lost = leads.filter(l => {
+    const st = (l.status || "").toLowerCase();
+    return st.includes("lost") || st.includes("cancel");
+  }).length;
+
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const totalRev = invoices.reduce((sum, inv) => sum + Number(inv.total || inv.amount || 0), 0);
+  const monthRev = invoices
+    .filter(inv => new Date(inv.created_at || 0) >= monthStart)
+    .reduce((sum, inv) => sum + Number(inv.total || inv.amount || 0), 0);
+  const pending = invoices
+    .filter(inv => inv.payment_status !== "Paid" && !inv.paid)
+    .reduce((sum, inv) => sum + Number(inv.total || inv.amount || 0), 0);
+
+  return { total, confirmed, followup, lost, totalRev, monthRev, pending };
+}
+
 export default function DashboardScreen({ onLogout }) {
-  const [data, setData] = useState(null);
+  const [stats, setStats] = useState({});
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const d = await api.dashboard();
-      setData(d);
+      const [leadsData, invoicesData] = await Promise.all([
+        api.leads(),
+        api.invoices().catch(() => []),
+      ]);
+      const leads = Array.isArray(leadsData) ? leadsData : (leadsData.leads || []);
+      const invoices = Array.isArray(invoicesData) ? invoicesData : (invoicesData.invoices || []);
+      setStats(computeStats(leads, invoices));
     } catch (e) {
       if (e.message === "UNAUTHORIZED") onLogout();
     } finally {
@@ -35,100 +66,53 @@ export default function DashboardScreen({ onLogout }) {
 
   useFocusEffect(useCallback(() => { load(); }, []));
 
-  const stats = data || {};
-
   return (
-    <ScrollView
-      style={s.screen}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={colors.brand} />}
-    >
-      <View style={styles.header}>
-        <Text style={s.h1}>Dashboard</Text>
-        <TouchableOpacity onPress={onLogout} style={styles.logoutBtn}>
-          <Ionicons name="log-out-outline" size={22} color={colors.textSub} />
-        </TouchableOpacity>
-      </View>
+    <View style={s.screen}>
+      <AppHeader title="Dashboard" onLogout={onLogout} />
+      <ScrollView
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={colors.brand} />}
+      >
+        <Text style={s.sectionTitle}>Leads Overview</Text>
+        <View style={styles.statsGrid}>
+          <StatCard icon="people-outline" label="Total Leads" value={stats.total}
+            color={colors.brand} bg={colors.brandLight} />
+          <StatCard icon="checkmark-circle-outline" label="Confirmed" value={stats.confirmed}
+            color={colors.success} bg={colors.successLight} />
+          <StatCard icon="time-outline" label="Follow-ups" value={stats.followup}
+            color={colors.warning} bg={colors.warningLight} />
+          <StatCard icon="close-circle-outline" label="Lost" value={stats.lost}
+            color={colors.danger} bg={colors.dangerLight} />
+        </View>
 
-      <Text style={s.sectionTitle}>Leads Overview</Text>
-      <View style={styles.statsGrid}>
-        <StatCard icon="people-outline" label="Total Leads" value={stats.total_leads}
-          color={colors.brand} bg={colors.brandLight} />
-        <StatCard icon="checkmark-circle-outline" label="Confirmed" value={stats.confirmed_leads}
-          color={colors.success} bg={colors.successLight} />
-        <StatCard icon="time-outline" label="Follow-ups" value={stats.followup_leads}
-          color={colors.warning} bg={colors.warningLight} />
-        <StatCard icon="close-circle-outline" label="Lost" value={stats.lost_leads}
-          color={colors.danger} bg={colors.dangerLight} />
-      </View>
+        <Text style={s.sectionTitle}>Revenue</Text>
+        <View style={[s.card, { gap: 0 }]}>
+          <RevenueRow label="Total Revenue" value={stats.totalRev} color={colors.text} />
+          <View style={s.divider} />
+          <RevenueRow label="This Month" value={stats.monthRev} color={colors.success} />
+          <View style={s.divider} />
+          <RevenueRow label="Pending Collection" value={stats.pending} color={colors.warning} />
+        </View>
 
-      <Text style={s.sectionTitle}>Revenue</Text>
-      <View style={[s.card, styles.revenueCard]}>
-        <View style={styles.revenueRow}>
-          <Text style={styles.revenueLabel}>Total Revenue</Text>
-          <Text style={styles.revenueValue}>
-            ₹{Number(stats.total_revenue || 0).toLocaleString("en-IN")}
-          </Text>
-        </View>
-        <View style={s.divider} />
-        <View style={styles.revenueRow}>
-          <Text style={styles.revenueLabel}>This Month</Text>
-          <Text style={[styles.revenueValue, { color: colors.success }]}>
-            ₹{Number(stats.month_revenue || 0).toLocaleString("en-IN")}
-          </Text>
-        </View>
-        <View style={s.divider} />
-        <View style={styles.revenueRow}>
-          <Text style={styles.revenueLabel}>Pending Collection</Text>
-          <Text style={[styles.revenueValue, { color: colors.warning }]}>
-            ₹{Number(stats.pending_revenue || 0).toLocaleString("en-IN")}
-          </Text>
-        </View>
-      </View>
+        <View style={{ height: 24 }} />
+      </ScrollView>
+    </View>
+  );
+}
 
-      <Text style={s.sectionTitle}>Active Trips</Text>
-      <View style={[s.card, styles.revenueCard]}>
-        <View style={styles.revenueRow}>
-          <Ionicons name="airplane-outline" size={18} color={colors.brand} />
-          <Text style={styles.revenueLabel}> Trips in Progress</Text>
-          <Text style={[styles.revenueValue, { color: colors.brand }]}>
-            {stats.active_trips ?? "—"}
-          </Text>
-        </View>
-        <View style={s.divider} />
-        <View style={styles.revenueRow}>
-          <Ionicons name="ticket-outline" size={18} color={colors.warning} />
-          <Text style={styles.revenueLabel}> Open Tickets</Text>
-          <Text style={[styles.revenueValue, { color: colors.warning }]}>
-            {stats.open_tickets ?? "—"}
-          </Text>
-        </View>
-      </View>
-
-      <View style={{ height: 24 }} />
-    </ScrollView>
+function RevenueRow({ label, value, color }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 4 }}>
+      <Text style={[s.sub, { flex: 1 }]}>{label}</Text>
+      <Text style={{ fontSize: 16, fontWeight: "700", color: color || colors.text }}>
+        ₹{Number(value || 0).toLocaleString("en-IN")}
+      </Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8,
-  },
-  logoutBtn: { padding: 6 },
-  statsGrid: {
-    flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 10, gap: 0,
-  },
-  statCard: {
-    width: "46%", margin: "2%", borderRadius: 12, padding: 16,
-    alignItems: "flex-start", gap: 6,
-  },
+  statsGrid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 10 },
+  statCard: { width: "46%", margin: "2%", borderRadius: 12, padding: 16, alignItems: "flex-start", gap: 6 },
   statValue: { fontSize: 26, fontWeight: "800" },
   statLabel: { fontSize: 12, color: colors.textSub, fontWeight: "500" },
-  revenueCard: { gap: 0 },
-  revenueRow: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingVertical: 2,
-  },
-  revenueLabel: { fontSize: 14, color: colors.textSub, flex: 1 },
-  revenueValue: { fontSize: 16, fontWeight: "700", color: colors.text },
 });

@@ -7,6 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, s } from "../theme";
 import { api } from "../api";
 import { API_URL } from "../config";
+import { AppHeader } from "../../App";
 
 function InvoiceCard({ invoice }) {
   const paid = invoice.payment_status === "Paid" || invoice.paid;
@@ -70,6 +71,7 @@ export default function InvoicesScreen({ onLogout }) {
 
   return (
     <View style={s.screen}>
+      <AppHeader title="Invoices" onLogout={onLogout} />
       <View style={styles.header}>
         <Text style={s.h1}>Invoices</Text>
         <Text style={styles.count}>{invoices.length}</Text>
