@@ -219,10 +219,13 @@ function generateTempPassword() {
 // Send an email via SendGrid or SMTP
 async function sendCrmEmail(toEmail, subject, html) {
  if (SENDGRID_KEY?.startsWith("SG.")) {
+  console.log(`[sendCrmEmail] Using SendGrid — from: ${SENDGRID_FROM}, to: ${toEmail}`);
   await sgMail.send({ from: { email: SENDGRID_FROM, name: "Safarnaama CRM" }, to: toEmail, subject, html });
+  console.log(`[sendCrmEmail] SendGrid accepted: ${toEmail}`);
  } else {
+  console.log(`[sendCrmEmail] SENDGRID_KEY not set — falling back to SMTP, to: ${toEmail}`);
   const cfg = await getEmailCfg().catch(() => null);
-  if (!cfg?.smtp_host) throw new Error("Email not configured — add SendGrid or SMTP in Settings → Email");
+  if (!cfg?.smtp_host) throw new Error("Email not configured — add SendGrid API key (SENDGRID_API_KEY) or SMTP in Settings → Email");
   const transport = buildSmtpTransport(cfg);
   const fromName = cfg.from_name || "Safarnaama CRM";
   await transport.sendMail({ from: `"${fromName}" <${cfg.username}>`, to: toEmail, subject, html });
