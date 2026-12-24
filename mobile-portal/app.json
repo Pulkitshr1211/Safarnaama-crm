@@ -7,6 +7,8 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
       "backgroundColor": "#1A6B8A"
     },
     "ios": {
@@ -17,11 +19,17 @@
       "package": "com.safarnaama.onsafar",
       "adaptiveIcon": {
         "backgroundColor": "#1A6B8A",
-        "foregroundImage": "./assets/adaptive-icon.png"
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png"
       }
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "6d2d88d6-b35c-488a-9a9a-192a6f7f6e45"
+      }
     }
   }
 }
