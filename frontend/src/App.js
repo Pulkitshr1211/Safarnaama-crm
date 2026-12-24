@@ -6082,6 +6082,72 @@ const PLAN_DEFAULTS = PLAN_FEATURE_DEFAULTS; // alias for use inside PageWhiteLa
 
 const FEATURE_LABELS = { website:"Public Website", portal:"CRM Portal", ai:"AI Assistant", white_label:"White Label Resell" };
 
+const F2 = ({label,children,req}) => (
+ <div style={{marginBottom:10}}>
+  <label style={{display:"block",fontSize:10,color:"#64748B",fontWeight:700,textTransform:"uppercase",letterSpacing:.8,marginBottom:5}}>
+   {label}{req&&<span style={{color:"#EF4444"}}> *</span>}
+  </label>
+  {children}
+ </div>
+);
+
+const WB_TEMPLATES = [
+ {
+  id:"adventure",label:"Adventure & Treks",emoji:"🏔️",
+  hero_headline:"Adventure Awaits — Explore Beyond Borders",
+  hero_sub:"Thrilling treks, wildlife safaris and outdoor experiences tailored for the bold traveller.",
+  hero_cta:"Explore Adventures",
+  hero_image:"https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=1400&q=80",
+  stats:[{value:"12,000+",label:"Adventurers Served"},{value:"200+",label:"Destinations"},{value:"98%",label:"Happy Travellers"},{value:"15 Yrs",label:"Industry Experience"}],
+  about_title:"Why Choose Us for Your Adventure?",
+  about_text:"We are a team of passionate adventurers and certified guides who believe every journey should challenge and inspire. From the Himalayan peaks to the Andaman shores, we design experiences that push boundaries safely.",
+  packages:[
+   {id:"wpkg_t1_1",title:"Leh Ladakh Explorer",dest:"Leh · Nubra · Pangong",duration:"8 Days / 7 Nights",price:"₹35,000/person",badge:"Bestseller",image_url:"https://images.unsplash.com/photo-1626621341517-bbf3d9990a23?w=600&q=80",description:"Ride through the world's highest motorable roads, camp beside turquoise lakes and witness Buddhist monasteries.",highlights:"Airport transfers, Hotel stay, Bike rental, Nubra camp, Pangong sunrise"},
+   {id:"wpkg_t1_2",title:"Spiti Valley Circuit",dest:"Shimla · Kaza · Chandratal",duration:"10 Days / 9 Nights",price:"₹28,000/person",badge:"Popular",image_url:"https://images.unsplash.com/photo-1536625979550-01ccbb28fe93?w=600&q=80",description:"Drive through dramatic cold desert landscapes, ancient monasteries and pristine high-altitude lakes.",highlights:"Comfortable stays, All meals, Permit assistance, Expert guide"},
+   {id:"wpkg_t1_3",title:"Kedarnath Yatra",dest:"Haridwar · Rishikesh · Kedarnath",duration:"6 Days / 5 Nights",price:"₹18,500/person",badge:"Spiritual Trek",image_url:"https://images.unsplash.com/photo-1582510003544-4d00b7f74220?w=600&q=80",description:"A divine trek to one of India's most sacred Shiva temples at 3,583 metres altitude.",highlights:"Hotel + dharamshala, Pony/palki optional, Pooja arrangements, Guide"},
+   {id:"wpkg_t1_4",title:"Coorg & Kabini Wild",dest:"Coorg · Kabini · Mysore",duration:"5 Days / 4 Nights",price:"₹22,000/person",badge:"Wildlife",image_url:"https://images.unsplash.com/photo-1549366021-9f761d040a94?w=600&q=80",description:"Leopard spotting, elephant herds and misty coffee plantations in South India's most scenic corner.",highlights:"Jungle safari x2, Resort stay, Plantation walk, Mysore day trip"},
+   {id:"wpkg_t1_5",title:"Andaman Island Hop",dest:"Port Blair · Havelock · Neil",duration:"6 Days / 5 Nights",price:"₹32,000/person",badge:"Beach & Dive",image_url:"https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&q=80",description:"Snorkel with colourful coral, relax on Radhanagar beach and kayak through mangroves.",highlights:"Ferry transfers, Resort/hotel, Snorkelling kit, Water sports day"},
+   {id:"wpkg_t1_6",title:"Meghalaya Living Roots",dest:"Shillong · Cherrapunji · Mawlynnong",duration:"5 Days / 4 Nights",price:"₹20,000/person",badge:"Nature",image_url:"https://images.unsplash.com/photo-1534423861386-85a16f5d13fd?w=600&q=80",description:"Trek to living root bridges, swim in crystal-clear Umngot river and explore Asia's cleanest village.",highlights:"Hotel + homestay, All transfers, Trekking guide, Double-decker root bridge trek"},
+  ],
+ },
+ {
+  id:"luxury",label:"Luxury & Honeymoon",emoji:"💎",
+  hero_headline:"Luxury Redefined — Journeys Worth Remembering",
+  hero_sub:"Bespoke honeymoon packages, private villa stays and curated fine-dining experiences across the world's most beautiful destinations.",
+  hero_cta:"Plan Your Dream Trip",
+  hero_image:"https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=1400&q=80",
+  stats:[{value:"5,000+",label:"Couples Served"},{value:"50+",label:"Luxury Properties"},{value:"4.9★",label:"Average Rating"},{value:"24/7",label:"Concierge Support"}],
+  about_title:"Why Discerning Travellers Choose Us",
+  about_text:"We believe the finest journeys are those crafted with care, creativity and attention to every detail. Our luxury travel experts hand-pick each resort, arrange exclusive experiences and ensure seamless, stress-free travel from the moment you book.",
+  packages:[
+   {id:"wpkg_t2_1",title:"Maldives Overwater Villa",dest:"Malé · North Malé Atoll",duration:"5 Days / 4 Nights",price:"₹1,20,000/couple",badge:"Honeymoon Special",image_url:"https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=600&q=80",description:"Stay in a glass-floor overwater bungalow, enjoy private sunset dinners and snorkel in crystal lagoons.",highlights:"Overwater villa, Sunset cruise, Couple's spa, Snorkelling, All meals"},
+   {id:"wpkg_t2_2",title:"Bali Romance Escape",dest:"Seminyak · Ubud · Nusa Dua",duration:"7 Days / 6 Nights",price:"₹85,000/couple",badge:"Bestseller",image_url:"https://images.unsplash.com/photo-1537996194471-e657df975ab4?w=600&q=80",description:"Private infinity pool villas, rice terrace sunrise, romantic spa rituals and candlelit dinners.",highlights:"Pool villa, Tegalalang sunrise, Couple massage, Volcano hike, Airport transfers"},
+   {id:"wpkg_t2_3",title:"Paris & Swiss Alps",dest:"Paris · Interlaken · Zurich",duration:"10 Days / 9 Nights",price:"₹2,10,000/couple",badge:"Europe Special",image_url:"https://images.unsplash.com/photo-1502602898657-3e91760cbb34?w=600&q=80",description:"Eiffel Tower evenings, Seine river cruise, Jungfrau summit and Swiss chocolate tasting.",highlights:"4-star hotels, Eurostar train, Eiffel dinner, Jungfrau pass, Guide"},
+   {id:"wpkg_t2_4",title:"Kerala Backwaters Luxury",dest:"Cochin · Alleppey · Kumarakom",duration:"6 Days / 5 Nights",price:"₹65,000/couple",badge:"Houseboat",image_url:"https://images.unsplash.com/photo-1602216056096-3b40cc0c9944?w=600&q=80",description:"Drift through emerald backwaters on a private luxury houseboat, with Ayurvedic spa and farm-fresh Kerala cuisine.",highlights:"Luxury houseboat 2 nights, Heritage resort, Ayurvedic massage, Spice garden, Sunset cruise"},
+   {id:"wpkg_t2_5",title:"Dubai Luxury Week",dest:"Dubai · Abu Dhabi",duration:"6 Days / 5 Nights",price:"₹95,000/couple",badge:"Luxury",image_url:"https://images.unsplash.com/photo-1512453979798-5ea266f8880c?w=600&q=80",description:"Burj Khalifa at sunset, desert glamping, Louvre Abu Dhabi and world-class dining experiences.",highlights:"5-star hotel, Desert camp, Burj Khalifa, Ferrari World, Private transfers"},
+   {id:"wpkg_t2_6",title:"Thailand Island Bliss",dest:"Bangkok · Phuket · Koh Samui",duration:"8 Days / 7 Nights",price:"₹75,000/couple",badge:"Popular",image_url:"https://images.unsplash.com/photo-1552465011-b4e21bf6e79a?w=600&q=80",description:"Phi Phi island speedboat tour, private beach dinners and rooftop cocktails in Bangkok.",highlights:"Beach resort, Phi Phi tour, Thai cooking class, Rooftop dinner, All transfers"},
+  ],
+ },
+ {
+  id:"family",label:"Family & Pilgrimage",emoji:"👨‍👩‍👧",
+  hero_headline:"Creating Family Memories That Last a Lifetime",
+  hero_sub:"Safe, comfortable and fun-filled holidays designed for families of all sizes. From pilgrimage circuits to theme parks — we plan everything so you just enjoy.",
+  hero_cta:"Plan Family Holiday",
+  hero_image:"https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=1400&q=80",
+  stats:[{value:"8,000+",label:"Families Served"},{value:"100+",label:"Packages"},{value:"10+ Yrs",label:"In Business"},{value:"4.8★",label:"Family Rating"}],
+  about_title:"Trusted by Families Across India",
+  about_text:"Family travel should be joyful, not stressful. Our team handles visas, hotel bookings, local transport and guided tours — everything — so your family can focus on togetherness. We specialise in pilgrimages, domestic tours and international family holidays.",
+  packages:[
+   {id:"wpkg_t3_1",title:"Char Dham Yatra",dest:"Yamunotri · Gangotri · Kedarnath · Badrinath",duration:"12 Days / 11 Nights",price:"₹28,000/person",badge:"Pilgrimage",image_url:"https://images.unsplash.com/photo-1582510003544-4d00b7f74220?w=600&q=80",description:"Complete Char Dham circuit with comfortable hotels, helicopter options and all puja arrangements.",highlights:"Hotel stay, All meals, Pilgrimage guide, Heli option, Temple darshan queue support"},
+   {id:"wpkg_t3_2",title:"Rajasthan Royal Tour",dest:"Jaipur · Jodhpur · Udaipur · Jaisalmer",duration:"9 Days / 8 Nights",price:"₹24,000/person",badge:"Bestseller",image_url:"https://images.unsplash.com/photo-1524492412937-b28074a5d7da?w=600&q=80",description:"Forts, palaces, camel safaris and the floating Lake Palace — Rajasthan's royal splendour for the whole family.",highlights:"Heritage hotels, AC vehicle, City tours, Desert camp, Camel safari, Guide"},
+   {id:"wpkg_t3_3",title:"Golden Triangle",dest:"Delhi · Agra · Jaipur",duration:"5 Days / 4 Nights",price:"₹14,500/person",badge:"India Classic",image_url:"https://images.unsplash.com/photo-1564507592333-c60657eea523?w=600&q=80",description:"India's most iconic circuit — Taj Mahal sunrise, Red Fort stories and Jaipur's pink bazaars.",highlights:"3-star hotels, AC vehicle, Entry tickets, Guide, Sunrise Taj visit"},
+   {id:"wpkg_t3_4",title:"South India Temples",dest:"Chennai · Madurai · Rameswaram · Kanyakumari",duration:"8 Days / 7 Nights",price:"₹19,000/person",badge:"Pilgrimage",image_url:"https://images.unsplash.com/photo-1596895111956-bf1cf0599ce5?w=600&q=80",description:"Meenakshi temple grandeur, Ramanathaswamy's sacred corridors and the confluence of three seas.",highlights:"Hotel, Train/AC vehicle, Temple visits, Guide, All entry"},
+   {id:"wpkg_t3_5",title:"Singapore & Malaysia",dest:"Singapore · Kuala Lumpur · Genting",duration:"7 Days / 6 Nights",price:"₹65,000/person",badge:"Family Favourite",image_url:"https://images.unsplash.com/photo-1525625293386-3f8f99389edd?w=600&q=80",description:"Universal Studios, Gardens by the Bay, Petronas Towers and Genting Highlands theme park for all ages.",highlights:"4-star hotels, Universal Studios, All transfers, Shared tours, Visa assistance"},
+   {id:"wpkg_t3_6",title:"Shirdi & Nashik Darshan",dest:"Mumbai · Nashik · Shirdi · Shani Shingnapur",duration:"4 Days / 3 Nights",price:"₹9,500/person",badge:"Weekend Pilgrimage",image_url:"https://images.unsplash.com/photo-1517760444937-f6397edcbbcd?w=600&q=80",description:"Seek blessings at Sai Baba's sacred shrine, Trimbakeshwar Jyotirlinga and Shani Shingnapur.",highlights:"Hotel, AC tempo/bus, Puja arrangements, Guide, All darshan"},
+  ],
+ },
+];
+
 function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
  const [view, setView] = useState("list"); // list | create | preview
  const [form, setForm] = useState({ ...DEFAULT_WL_FORM });
@@ -6449,10 +6515,14 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
    {id:"branding",label:"🎨 Branding"},{id:"hero",label:"🖼️ Hero"},
    {id:"packages",label:"📦 Packages"},{id:"contact",label:"📞 Contact & About"},{id:"preview",label:"👁️ Preview"},
   ];
-  const F2 = ({label,children,req}) => <div style={{marginBottom:10}}><label style={{display:"block",fontSize:10,color:"#64748B",fontWeight:700,textTransform:"uppercase",letterSpacing:.8,marginBottom:5}}>{label}{req&&<span style={{color:"#EF4444"}}> *</span>}</label>{children}</div>;
+  const applyTemplate = tpl => {
+   setWbData(p => ({...p, hero_headline:tpl.hero_headline, hero_sub:tpl.hero_sub, hero_cta:tpl.hero_cta, hero_image:tpl.hero_image, stats:tpl.stats, about_title:tpl.about_title, about_text:tpl.about_text}));
+   setWbPkgs(tpl.packages);
+   toast$(`Template "${tpl.label}" applied — customise and save!`);
+  };
   return (
    <div style={{maxWidth:1000}}>
-    <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:20}}>
+    <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:16}}>
      <Btn v="ghost" s={{padding:"5px 8px"}} icon="close" onClick={()=>{setView("list");setBuildingPortal(null);}}>Back</Btn>
      <div>
       <div style={{fontSize:15,fontWeight:700,color:"#0F172A",fontFamily:"'Playfair Display',serif"}}>🌐 Website Builder — {buildingPortal.company_name}</div>
@@ -6462,6 +6532,17 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
       {buildingPortal.website_url && <a href={buildingPortal.website_url} target="_blank" rel="noopener noreferrer" style={{display:"inline-flex",alignItems:"center",gap:6,background:"#F2F6FB",border:"1px solid #E6ECF5",color:"#1A6B8A",borderRadius:8,padding:"6px 12px",fontSize:11,fontWeight:600,textDecoration:"none"}}>🔗 View Live Site</a>}
       <Btn v="success" icon="check" onClick={saveWebsite}>Save Website</Btn>
      </div>
+    </div>
+
+    {/* Quick-start templates */}
+    <div style={{background:"#FFFBEB",border:"1px solid #FDE68A",borderRadius:10,padding:"12px 14px",marginBottom:16,display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+     <div style={{fontSize:11,fontWeight:700,color:"#92400E",flexShrink:0}}>⚡ Quick-start template:</div>
+     {WB_TEMPLATES.map(tpl=>(
+      <button key={tpl.id} onClick={()=>applyTemplate(tpl)} style={{padding:"5px 12px",borderRadius:7,border:"1px solid #FCD34D",background:"#FEF3C7",color:"#78350F",fontSize:11,fontWeight:600,cursor:"pointer",display:"flex",alignItems:"center",gap:5}}>
+       <span>{tpl.emoji}</span> {tpl.label}
+      </button>
+     ))}
+     <div style={{fontSize:10,color:"#B45309",marginLeft:"auto"}}>Fills hero, packages & about — you can edit everything after</div>
     </div>
 
     <div style={{display:"flex",gap:4,background:"#F1F5F9",borderRadius:10,padding:4,marginBottom:20,flexWrap:"wrap"}}>
