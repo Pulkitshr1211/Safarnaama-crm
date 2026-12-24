@@ -219,8 +219,9 @@ async function sendCrmEmail(toEmail, subject, html) {
  } else {
   const cfg = await getEmailCfg().catch(() => null);
   if (!cfg?.smtp_host) throw new Error("Email not configured — add SendGrid or SMTP in Settings → Email");
-  const transport = nodemailer.createTransport({ host: cfg.smtp_host, port: Number(cfg.smtp_port)||465, secure: cfg.smtp_ssl!==false, auth: { user: cfg.username, pass: cfg.password }, tls: { rejectUnauthorized: false } });
-  await transport.sendMail({ from: `"Safarnaama CRM" <${cfg.username}>`, to: toEmail, subject, html });
+  const transport = buildSmtpTransport(cfg);
+  const fromName = cfg.from_name || "Safarnaama CRM";
+  await transport.sendMail({ from: `"${fromName}" <${cfg.username}>`, to: toEmail, subject, html });
  }
 }
 
@@ -3082,15 +3083,18 @@ async function saveEmailCfg(body) {
 function buildSmtpTransport(cfg) {
  const port   = Number(cfg.smtp_port) || 465;
  const secure = [true, "true", 1, "1"].includes(cfg.smtp_ssl);
+ // Port 587 = STARTTLS: connect plain then upgrade; requireTLS ensures upgrade happens
+ const requireTLS = !secure && port === 587;
  return nodemailer.createTransport({
   host: cfg.smtp_host || cfg.imap_host,
   port,
   secure,
+  requireTLS,
   auth: { user: cfg.username, pass: cfg.password },
   tls: { rejectUnauthorized: false },
-  connectionTimeout: 10000,
-  greetingTimeout:   8000,
-  socketTimeout:     15000,
+  connectionTimeout: 15000,
+  greetingTimeout:   10000,
+  socketTimeout:     20000,
  });
 }
 
