@@ -50,6 +50,7 @@ const SENDGRID_KEY  = process.env.SENDGRID_API_KEY;
 const FAST2SMS_KEY  = process.env.FAST2SMS_API_KEY;
 const CLAUDE_KEY    = process.env.ANTHROPIC_API_KEY;
 const ENQUIRY_EMAIL = process.env.ENQUIRY_EMAIL || "enquiry@SafarnaamaHolidays.com";
+const SENDGRID_FROM = process.env.SENDGRID_FROM_EMAIL || ENQUIRY_EMAIL;
 const ADMIN_EMAIL   = process.env.ADMIN_EMAIL || "admin@safarnaama.com";
 const INBOUND_SECRET = process.env.INBOUND_WEBHOOK_SECRET || "safarnaama-secret-2026";
 // Guard: only init SendGrid if a real key is supplied
@@ -218,7 +219,7 @@ function generateTempPassword() {
 // Send an email via SendGrid or SMTP
 async function sendCrmEmail(toEmail, subject, html) {
  if (SENDGRID_KEY?.startsWith("SG.")) {
-  await sgMail.send({ from: { email: ENQUIRY_EMAIL, name: "Safarnaama CRM" }, to: toEmail, subject, html });
+  await sgMail.send({ from: { email: SENDGRID_FROM, name: "Safarnaama CRM" }, to: toEmail, subject, html });
  } else {
   const cfg = await getEmailCfg().catch(() => null);
   if (!cfg?.smtp_host) throw new Error("Email not configured — add SendGrid or SMTP in Settings → Email");
@@ -3267,6 +3268,19 @@ app.post("/api/email/test", async (req, res) => {
   console.error("[email-test-imap]", e.message, e.responseText || "");
   const detail = e.responseText || e.serverResponse || "";
   res.status(400).json({ error: `TCP OK but IMAP failed: ${e.message}${detail ? " — " + detail : ""}` });
+ }
+});
+
+// POST /api/email/test-sendgrid — send a test email via SendGrid
+app.post("/api/email/test-sendgrid", async (req, res) => {
+ const { to } = req.body || {};
+ if (!SENDGRID_KEY?.startsWith("SG.")) return res.status(400).json({ error: "SENDGRID_API_KEY not set or does not start with SG." });
+ try {
+  await sgMail.send({ from: { email: SENDGRID_FROM, name: "Safarnaama CRM" }, to: to || SENDGRID_FROM, subject: "SendGrid Test — Safarnaama CRM", html: "<p>SendGrid is working correctly ✓</p>" });
+  res.json({ message: `Test email sent to ${to || SENDGRID_FROM} via SendGrid ✓` });
+ } catch (e) {
+  const detail = e.response?.body?.errors?.[0]?.message || e.message;
+  res.status(500).json({ error: `SendGrid error: ${detail}` });
  }
 });
 

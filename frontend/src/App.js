@@ -7154,6 +7154,7 @@ function EmailConfigSection({ toast$ }) {
  const [saving, setSaving] = useState(false);
  const [testing, setTesting] = useState(false);
  const [testingSmtp, setTestingSmtp] = useState(false);
+ const [testingSg, setTestingSg] = useState(false);
  const [smsDefault, setSmsDefault] = useState(() => localStorage.getItem("sfn_sms_default") !== "false");
  const [folders, setFolders] = useState([]);
  useEffect(() => {
@@ -7270,6 +7271,16 @@ function EmailConfigSection({ toast$ }) {
      } catch(e) { toast$(`Cannot reach backend: ${e.message}`, true); }
      setTestingSmtp(false);
     }} disabled={testingSmtp}>{testingSmtp?"Testing SMTP…":"Test SMTP (Sending)"}</Btn>
+    <Btn v="ghost" onClick={async()=>{
+     setTestingSg(true);
+     try {
+      const res = await fetch("/api/email/test-sendgrid", { method:"POST" });
+      let d; try { d = await res.json(); } catch { d = { error: `Non-JSON (${res.status})` }; }
+      if (res.ok) toast$(d.message || "SendGrid working ✓");
+      else toast$(d.error || "SendGrid test failed", true);
+     } catch(e) { toast$(`Cannot reach backend: ${e.message}`, true); }
+     setTestingSg(false);
+    }} disabled={testingSg}>{testingSg?"Testing SendGrid…":"Test SendGrid"}</Btn>
    </div>
    <div style={{ marginTop:20, paddingTop:16, borderTop:"1px solid #E2E8F0" }}>
     <div style={{ fontSize:12, fontWeight:700, color:"#64748B", textTransform:"uppercase", letterSpacing:1, marginBottom:10 }}>SMS Notifications</div>
