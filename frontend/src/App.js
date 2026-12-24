@@ -1976,7 +1976,8 @@ Return ONLY valid JSON (no markdown, no explanation):
   "activities": "",
   "special_notes": ""
 }
-Extract every detail from the itinerary. Leave as empty string only if truly not mentioned. For hotels extract from both hotels array and day-wise hotel fields. For transfers extract from day-wise cab/driver fields.`
+Extract every detail from the itinerary. Leave as empty string only if truly not mentioned. For hotels extract from both hotels array and day-wise hotel fields. For transfers extract from day-wise cab/driver fields.`,
+    "", 3000
    );
    const vno = `VCH-${Date.now().toString().slice(-6)}`;
    const data = normalizeVoucherData({
@@ -3039,7 +3040,8 @@ Return ONLY valid JSON (no markdown):
   "activities": "",
   "special_notes": ""
 }
-Leave a field as empty string if not found. Only include array items that have actual data in the input.`
+Leave a field as empty string if not found. Only include array items that have actual data in the input.`,
+     "", 3000
     );
     const vno = `VCH-${Date.now().toString().slice(-6)}`;
     const data = normalizeVoucherData({
