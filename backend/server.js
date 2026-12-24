@@ -46,14 +46,17 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX
 const PORT = process.env.PORT || 5000;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY; // service_role key
-const SENDGRID_KEY = process.env.SENDGRID_API_KEY;
-const CLAUDE_KEY = process.env.ANTHROPIC_API_KEY;
+const SENDGRID_KEY  = process.env.SENDGRID_API_KEY;
+const FAST2SMS_KEY  = process.env.FAST2SMS_API_KEY;
+const CLAUDE_KEY    = process.env.ANTHROPIC_API_KEY;
 const ENQUIRY_EMAIL = process.env.ENQUIRY_EMAIL || "enquiry@SafarnaamaHolidays.com";
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@safarnaama.com";
+const ADMIN_EMAIL   = process.env.ADMIN_EMAIL || "admin@safarnaama.com";
 const INBOUND_SECRET = process.env.INBOUND_WEBHOOK_SECRET || "safarnaama-secret-2026";
 // Guard: only init SendGrid if a real key is supplied
 if (SENDGRID_KEY && SENDGRID_KEY.startsWith("SG.")) sgMail.setApiKey(SENDGRID_KEY);
 else console.warn("⚠  SendGrid not configured — email sending disabled");
+if (FAST2SMS_KEY) console.log("✅ Fast2SMS configured — SMS notifications enabled");
+else console.warn("⚠  Fast2SMS not configured — SMS notifications disabled");
 // Guard: only init Supabase if a real URL is supplied
 const supabase = (SUPABASE_URL && /^https?:\/\//i.test(SUPABASE_URL))
  ? createClient(SUPABASE_URL, SUPABASE_KEY)
@@ -223,6 +226,21 @@ async function sendCrmEmail(toEmail, subject, html) {
   const fromName = cfg.from_name || "Safarnaama CRM";
   await transport.sendMail({ from: `"${fromName}" <${cfg.username}>`, to: toEmail, subject, html });
  }
+}
+
+// Send SMS via Fast2SMS (India). phone can be "9876543210" or "+919876543210"
+async function sendSMS(phone, message) {
+  if (!FAST2SMS_KEY) throw new Error("Fast2SMS not configured — add FAST2SMS_API_KEY env var");
+  const number = String(phone).replace(/\D/g, "").replace(/^91/, ""); // strip country code, keep 10 digits
+  if (number.length !== 10) throw new Error(`Invalid phone number: ${phone}`);
+  const resp = await fetch("https://www.fast2sms.com/dev/bulkV2", {
+    method: "POST",
+    headers: { "authorization": FAST2SMS_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ route: "q", message, language: "english", flash: 0, numbers: number }),
+  });
+  const data = await resp.json();
+  if (!data.return) throw new Error(data.message?.join?.(", ") || JSON.stringify(data));
+  return data;
 }
 
 // Auto-seed the admin user with default credentials on first start
@@ -1165,35 +1183,40 @@ app.patch("/api/portal/admin/trips/:id/activate", async (req, res) => {
     const { is_active } = req.body;
     const { data, error } = await supabase.from("portal_trips").update({ is_active: !!is_active, updated_at: new Date().toISOString() }).eq("id", req.params.id).select().single();
     if (error) throw error;
-    // Send confirmation email and report result back to frontend
-    let email_sent = false, email_error = null;
+    // Notify customer when trip is activated — try SMS first, fall back to email
+    let sms_sent = false, email_sent = false, notify_error = null;
     if (is_active && data?.customer_id) {
-      try {
-        const { data: cust } = await supabase.from("portal_customers").select("name,email").eq("id", data.customer_id).single();
-        if (!cust?.email) {
-          email_error = "Customer has no email address on record";
-        } else {
-          await sendCrmEmail(cust.email, `Your trip is confirmed — ${data.title || data.destination || "Safarnaama"}`,
+      const { data: cust } = await supabase.from("portal_customers").select("name,email,phone").eq("id", data.customer_id).single();
+      const tripName = data.title || data.destination || "your trip";
+      const dates = data.start_date ? ` (${data.start_date}${data.end_date ? " to " + data.end_date : ""})` : "";
+      // Try SMS
+      if (cust?.phone) {
+        try {
+          await sendSMS(cust.phone, `Hi ${cust.name||"there"}, your trip "${tripName}"${dates} is confirmed! Log in to your Safarnaama portal to view your itinerary. - Team Safarnaama`);
+          sms_sent = true;
+        } catch (e) { console.warn("[trip activate sms]", e.message); notify_error = `SMS: ${e.message}`; }
+      }
+      // Try email
+      if (cust?.email) {
+        try {
+          await sendCrmEmail(cust.email, `Your trip is confirmed — ${tripName}`,
             `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px">
               <h2 style="color:#1A6B8A;margin-bottom:8px">✈️ Your Trip is Confirmed!</h2>
               <p style="color:#475569">Hi ${cust.name || "there"},</p>
-              <p style="color:#475569">Great news! Your trip <strong>${data.title || data.destination || ""}</strong> has been confirmed and is now live in your travel portal.</p>
-              ${data.start_date ? `<p style="color:#475569">📅 <strong>Departure:</strong> ${data.start_date}${data.end_date ? ` &nbsp;→&nbsp; ${data.end_date}` : ""}</p>` : ""}
+              <p style="color:#475569">Great news! Your trip <strong>${tripName}</strong> has been confirmed and is now live in your travel portal.</p>
+              ${data.start_date ? `<p style="color:#475569">📅 <strong>Departure:</strong> ${data.start_date}${data.end_date ? ` → ${data.end_date}` : ""}</p>` : ""}
               <div style="background:#F0F9FF;border:1px solid #BAE6FD;border-radius:10px;padding:20px;margin:24px 0;text-align:center">
-                <p style="color:#0369A1;font-weight:600;margin:0 0 12px">Log in to your portal to view your day-wise itinerary, transport details, and live updates from our team.</p>
+                <p style="color:#0369A1;font-weight:600;margin:0 0 12px">Log in to your portal to view your day-wise itinerary and live updates.</p>
                 <a href="${process.env.FRONTEND_URL||"http://localhost:3001"}" style="background:#1A6B8A;color:#fff;text-decoration:none;border-radius:8px;padding:10px 24px;font-weight:700;display:inline-block">View My Trip →</a>
               </div>
               <p style="color:#94A3B8;font-size:12px">— Team Safarnaama Holidays</p>
-            </div>`
-          );
+            </div>`);
           email_sent = true;
-        }
-      } catch (e) {
-        email_error = e.message;
-        console.warn("[trip activate email]", e.message);
+        } catch (e) { console.warn("[trip activate email]", e.message); if (!sms_sent) notify_error = `Email: ${e.message}`; }
       }
+      if (!sms_sent && !email_sent && !cust?.phone && !cust?.email) notify_error = "Customer has no phone or email on record";
     }
-    res.json({ ...data, email_sent, email_error });
+    res.json({ ...data, sms_sent, email_sent, notify_error });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -1216,30 +1239,39 @@ app.post("/api/portal/admin/trips/:id/updates", async (req, res) => {
     try {
       const { data: trip } = await supabase.from("portal_trips").select("title,destination,customer_id").eq("id", req.params.id).single();
       if (trip?.customer_id) {
-        const { data: cust } = await supabase.from("portal_customers").select("name,email").eq("id", trip.customer_id).single();
+        const { data: cust } = await supabase.from("portal_customers").select("name,email,phone").eq("id", trip.customer_id).single();
+        const tripName = trip.title || trip.destination || "your trip";
+        const typeLabel = { flight:"Flight Info", reminder:"Reminder", important:"Important Update", info:"Trip Update" }[update_type] || "Trip Update";
+        // SMS
+        if (cust?.phone) {
+          try {
+            await sendSMS(cust.phone, `${typeLabel} on "${tripName}": ${upd.message.substring(0,100)}${upd.message.length>100?"...":""} - Safarnaama`);
+          } catch (e) { console.warn("[trip update sms]", e.message); }
+        }
+        // Email
         if (cust?.email) {
-          const typeLabel = { flight:"✈️ Flight Info", reminder:"⏰ Reminder", important:"❗ Important Update", info:"ℹ️ Trip Update" }[update_type] || "💬 Trip Update";
-          const typeBg   = { flight:"#EFF6FF", reminder:"#FFF7ED", important:"#FEF2F2", info:"#F0FDF4" }[update_type] || "#F8FAFC";
-          const typeClr  = { flight:"#1D4ED8", reminder:"#C2410C", important:"#DC2626", info:"#15803D" }[update_type] || "#475569";
-          await sendCrmEmail(cust.email, `${typeLabel} — ${trip.title || trip.destination || "Your Trip"}`,
-            `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px">
-              <h2 style="color:#1A6B8A;margin-bottom:8px">New Update on Your Trip</h2>
-              <p style="color:#475569">Hi ${cust.name || "there"},</p>
-              <p style="color:#475569">Your travel team has posted a new update on your trip <strong>${trip.title || trip.destination || ""}</strong>:</p>
-              <div style="background:${typeBg};border-left:4px solid ${typeClr};border-radius:8px;padding:16px 20px;margin:20px 0">
-                <div style="font-size:11px;color:${typeClr};font-weight:700;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">${typeLabel}</div>
-                <div style="color:#1E293B;font-size:15px;line-height:1.7">${(upd.message||"").replace(/\n/g,"<br/>")}</div>
-                <div style="font-size:12px;color:#94A3B8;margin-top:10px">— ${upd.author_name}</div>
-              </div>
-              <div style="text-align:center;margin:24px 0">
-                <a href="${process.env.FRONTEND_URL||"http://localhost:3001"}" style="background:#1A6B8A;color:#fff;text-decoration:none;border-radius:8px;padding:10px 24px;font-weight:700;display:inline-block">View Full Trip Details →</a>
-              </div>
-              <p style="color:#94A3B8;font-size:12px">— Team Safarnaama Holidays</p>
-            </div>`
-          );
+          const typeBg  = { flight:"#EFF6FF", reminder:"#FFF7ED", important:"#FEF2F2", info:"#F0FDF4" }[update_type] || "#F8FAFC";
+          const typeClr = { flight:"#1D4ED8", reminder:"#C2410C", important:"#DC2626", info:"#15803D" }[update_type] || "#475569";
+          try {
+            await sendCrmEmail(cust.email, `${typeLabel} — ${tripName}`,
+              `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px">
+                <h2 style="color:#1A6B8A;margin-bottom:8px">New Update on Your Trip</h2>
+                <p style="color:#475569">Hi ${cust.name || "there"},</p>
+                <p style="color:#475569">Your travel team posted a new update on <strong>${tripName}</strong>:</p>
+                <div style="background:${typeBg};border-left:4px solid ${typeClr};border-radius:8px;padding:16px 20px;margin:20px 0">
+                  <div style="font-size:11px;color:${typeClr};font-weight:700;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">${typeLabel}</div>
+                  <div style="color:#1E293B;font-size:15px;line-height:1.7">${(upd.message||"").replace(/\n/g,"<br/>")}</div>
+                  <div style="font-size:12px;color:#94A3B8;margin-top:10px">— ${upd.author_name}</div>
+                </div>
+                <div style="text-align:center;margin:24px 0">
+                  <a href="${process.env.FRONTEND_URL||"http://localhost:3001"}" style="background:#1A6B8A;color:#fff;text-decoration:none;border-radius:8px;padding:10px 24px;font-weight:700;display:inline-block">View Full Trip Details →</a>
+                </div>
+                <p style="color:#94A3B8;font-size:12px">— Team Safarnaama Holidays</p>
+              </div>`);
+          } catch (e) { console.warn("[trip update email]", e.message); }
         }
       }
-    } catch (e) { console.warn("[trip update email]", e.message); }
+    } catch (e) { console.warn("[trip update notify]", e.message); }
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

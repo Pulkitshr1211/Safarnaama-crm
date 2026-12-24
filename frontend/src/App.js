@@ -13579,8 +13579,9 @@ function TripsPanel({ customers, leads, users, inp, toast$ }) {
   if (r.ok) {
    setTrips(p => p.map(t => t.id===trip.id ? d : t));
    if (d.is_active) {
-    if (d.email_sent) toast$("Trip activated — confirmation email sent to customer ✓");
-    else if (d.email_error) toast$(`Trip activated, but email failed: ${d.email_error}`, true);
+    const channels = [d.sms_sent && "SMS", d.email_sent && "Email"].filter(Boolean);
+    if (channels.length) toast$(`Trip activated — ${channels.join(" + ")} sent to customer ✓`);
+    else if (d.notify_error) toast$(`Trip activated, but notification failed: ${d.notify_error}`, true);
     else toast$("Trip activated — visible to customer ✓");
    } else {
     toast$("Trip deactivated");
