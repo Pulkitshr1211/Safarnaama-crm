@@ -850,12 +850,19 @@ app.delete("/api/website-packages/:id", async (req, res) => {
 // WHITE-LABEL PORTALS — CRUD + domain lookup
 // ────────────────────────────────────────────────────────────────────────────
 
-// Public — called at app load to auto-detect portal from custom domain
+// Public — called at app load to auto-detect portal from custom domain.
+// Checks crm_domain column (CRM portal) OR config->website_domain (website).
 app.get("/api/portal-config-by-domain", async (req, res) => {
   try {
     const domain = (req.headers.host || "").replace(/:\d+$/, "").toLowerCase();
     if (!domain || domain === "localhost" || /railway\.app$/.test(domain) || /safarnaamaholidays/.test(domain) || /safarnaama-crm/.test(domain)) return res.json(null);
-    const { data } = await db.from("portals").select("*").eq("crm_domain", domain).single();
+    // 1. CRM portal domain
+    let { data } = await db.from("portals").select("*").eq("crm_domain", domain).maybeSingle();
+    // 2. Website domain stored inside config JSON
+    if (!data) {
+      const r2 = await db.from("portals").select("*").filter("config->>website_domain", "eq", domain).maybeSingle();
+      data = r2.data;
+    }
     if (!data) return res.json(null);
     res.json({ id: data.id, crm_domain: data.crm_domain, ...data.config });
   } catch { res.json(null); }

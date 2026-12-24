@@ -6068,7 +6068,7 @@ const DEFAULT_WL_FORM = {
  modules:["leads","quotes","invoices","vouchers","vendors","tasks","users","roles","chat"],
  powered_by:true, status:"Active", notes:"",
  admin_name:"", admin_email:"",
- plan:"starter", features:{}, website_url:"", crm_domain:"",
+ plan:"starter", features:{}, website_url:"", crm_domain:"", website_domain:"",
 };
 
 const WL_PLANS = [
@@ -6773,7 +6773,13 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
        </div>
        <div style={{marginTop:12,background:"#FFF7ED",border:"1px solid #FED7AA",borderRadius:8,padding:12}}>
         <div style={{fontWeight:700,color:"#C2410C",fontSize:11,marginBottom:6}}>🚀 Deploy this website</div>
-        <div style={{fontSize:11,color:"#9A3412",lineHeight:1.6}}>1. Save → 2. Update the portal's "Deployed Website URL" field → 3. Add client domain in Railway website service → 4. Client points CNAME to Railway</div>
+        <div style={{fontSize:11,color:"#9A3412",lineHeight:1.8}}>
+         1. Click <b>Save Website</b> above<br/>
+         2. In portal Edit form → fill <b>Client Website Domain</b> (e.g. <code>www.clientdomain.com</code>)<br/>
+         3. Add that domain as custom domain in <b>Railway website service</b><br/>
+         4. Client adds CNAME: <code>www</code> → Railway website domain in their DNS<br/>
+         5. Railway issues SSL → site goes live with their content ✅
+        </div>
        </div>
       </div>
      );
@@ -6812,7 +6818,8 @@ function PageWhiteLabel({ whiteLabels, setWhiteLabels, isAdmin, toast$ }) {
     <F label="Contact Email" req><Inp type="email" value={form.contact_email} onChange={e=>setF("contact_email",e.target.value)} placeholder="info@horizontravel.com"/></F>
     <F label="Contact Phone"><Inp value={form.contact_phone} onChange={e=>setF("contact_phone",e.target.value)} placeholder="+91 9999999999"/></F>
     <F label="Agency Website"><Inp value={form.website} onChange={e=>setF("website",e.target.value)} placeholder="https://horizontravel.com"/></F>
-    <F label="Deployed Website URL" title="URL of their live public website (once deployed)"><Inp value={form.website_url||""} onChange={e=>setF("website_url",e.target.value)} placeholder="https://horizontravel.com (once deployed)"/></F>
+    <F label="Deployed Website URL" title="URL of their live public website (once deployed)"><Inp value={form.website_url||""} onChange={e=>setF("website_url",e.target.value)} placeholder="https://www.horizontravel.com"/></F>
+    <F label="Client Website Domain" title="Hostname of client's public website (e.g. www.horizontravel.com). The website builder uses this to serve their customised website."><Inp value={form.website_domain||""} onChange={e=>setF("website_domain",e.target.value)} placeholder="www.horizontravel.com"/></F>
     <F label="Client CRM Domain" title="Client's own domain for their CRM portal (e.g. crm.horizontravel.com). Once set, Launch Portal uses this domain."><Inp value={form.crm_domain||""} onChange={e=>setF("crm_domain",e.target.value)} placeholder="crm.horizontravel.com"/></F>
     <F label="Status">
      <Sel value={form.status} onChange={e=>setF("status",e.target.value)}>

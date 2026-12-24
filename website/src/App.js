@@ -463,7 +463,7 @@ function DestinationsStrip({destinations,setPage}){
  );
 }
 
-function WhyUs(){
+function WhyUs({company={}}){
  const th=useTh();
  const points=[
   {icon:"🧭",title:"Expert Planning",desc:"10+ years crafting bespoke itineraries. Every detail — hotels, transfers, visas — handled for you."},
@@ -477,8 +477,8 @@ function WhyUs(){
    <div style={{maxWidth:1240,margin:"0 auto",display:"grid",gridTemplateColumns:"1fr 1fr",gap:60,alignItems:"center"}} className="why-grid">
     <div>
      <SectionLabel>Why Choose Us</SectionLabel>
-     <h2 style={{fontFamily:th.fontD,fontSize:"clamp(26px,4vw,42px)",fontWeight:700,color:"#fff",lineHeight:1.2,marginBottom:16}}>Travel Better,<br/>Stress Less.</h2>
-     <p style={{color:"rgba(255,255,255,.65)",fontSize:15,lineHeight:1.8,marginBottom:28}}>We believe every journey should be as remarkable as its destination. That's why we obsess over every detail so you can focus on making memories.</p>
+     <h2 style={{fontFamily:th.fontD,fontSize:"clamp(26px,4vw,42px)",fontWeight:700,color:"#fff",lineHeight:1.2,marginBottom:16}}>{company.about_title||<>Travel Better,<br/>Stress Less.</>}</h2>
+     <p style={{color:"rgba(255,255,255,.65)",fontSize:15,lineHeight:1.8,marginBottom:28}}>{company.about_text||"We believe every journey should be as remarkable as its destination. That's why we obsess over every detail so you can focus on making memories."}</p>
      <div style={{display:"flex",gap:12,alignItems:"center"}}>
       <div style={{textAlign:"center"}}>
        <div style={{fontFamily:th.fontD,fontSize:28,fontWeight:700,color:th.accent}}>4.9/5</div>
@@ -610,7 +610,7 @@ function HomePage({data,setPage,onEnquire,onViewPkg,showPopup}){
    <StatsBar stats={data.company?.stats}/>
    <FeaturedPackages packages={data.packages} setPage={setPage} onEnquire={onEnquire} onViewPkg={onViewPkg}/>
    <DestinationsStrip destinations={data.destinations} setPage={setPage}/>
-   <WhyUs/>
+   <WhyUs company={data.company}/>
    <Testimonials testimonials={data.testimonials}/>
    <BlogPreview blog={data.blog} setPage={setPage}/>
    <CTASection company={data.company} setPage={setPage}/>
@@ -2041,6 +2041,76 @@ export default function App(){
   fetch("/api/public/blog").then(r=>r.json()).then(d=>{
    if(d?.posts?.length>0) setData(prev=>({...prev,blog:d.posts.map(p=>({id:p.id,title:p.title,exc:p.excerpt,img:p.image_url,date:p.published_at,read:p.read_time,cat:p.category,slug:p.slug}))}));
   }).catch(()=>{});
+ },[]);
+
+ // ── Load portal config when running on a client's custom domain ───────────────
+ useEffect(()=>{
+  const h=window.location.hostname.toLowerCase();
+  const isMain=h==="localhost"||/railway\.app$/.test(h)||/safarnaamaholidays/.test(h)||/safarnaama-crm/.test(h);
+  if(isMain) return;
+  fetch("/api/portal-config-by-domain")
+   .then(r=>r.json())
+   .then(portal=>{
+    if(!portal?.website_config) return;
+    const wc=portal.website_config;
+    // Parse "₹49,999/person" → number for fmtPrice
+    const parsePrice=str=>{
+     if(typeof str==="number") return str;
+     const m=String(str).replace(/[₹,\s]/g,"").match(/\d+/);
+     return m?parseInt(m[0]):0;
+    };
+    // Parse "7 Days / 6 Nights" → 6 (nights count)
+    const parseNights=str=>{
+     if(!str) return "";
+     const n=String(str).match(/(\d+)\s*[Nn]ight/);
+     if(n) return parseInt(n[1]);
+     const d=String(str).match(/(\d+)\s*[Dd]ay/);
+     return d?Math.max(1,parseInt(d[1])-1):str;
+    };
+    if(wc.theme) setThemeName(wc.theme);
+    setData(prev=>({
+     ...prev,
+     company:{
+      ...prev.company,
+      name:         wc.company_name  || prev.company.name,
+      tagline:      wc.tagline       || prev.company.tagline,
+      logo:         wc.logo_url      || null,
+      phone:        wc.phone         || prev.company.phone,
+      email:        wc.email         || prev.company.email,
+      address:      wc.address       || prev.company.address,
+      whatsapp:     wc.whatsapp      || prev.company.whatsapp,
+      instagram:    wc.instagram     || prev.company.instagram,
+      facebook:     wc.facebook      || prev.company.facebook,
+      hero_image:   wc.hero_image    || prev.company.hero_image,
+      hero_heading: wc.hero_headline || prev.company.hero_heading,
+      hero_sub:     wc.hero_sub      || prev.company.hero_sub,
+      stats:(wc.stats||[]).filter(s=>s.value).length>0
+       ? wc.stats.filter(s=>s.value)
+       : prev.company.stats,
+      about_title: wc.about_title || null,
+      about_text:  wc.about_text  || null,
+     },
+     packages:Array.isArray(wc.packages)&&wc.packages.length>0
+      ? wc.packages.map((p,i)=>({
+         id:       p.id||`cp${i}`,
+         title:    p.title||"Package",
+         dest:     p.dest||"",
+         nights:   parseNights(p.duration),
+         price:    parsePrice(p.price),
+         curr:     "INR",
+         img:      p.image_url||"",
+         cat:      p.cat||"Package",
+         featured: i<3,
+         rating:   4.8,
+         reviews:  0,
+         badge:    p.badge||"",
+         description: p.description||"",
+         highlights:  p.highlights||"",
+        }))
+      : prev.packages,
+    }));
+   })
+   .catch(()=>{});
  },[]);
 
  useEffect(()=>{
