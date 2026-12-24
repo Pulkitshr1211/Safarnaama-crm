@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "OnSafar",
+    "slug": "onsafar",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#1A6B8A"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.safarnaama.onsafar"
+    },
+    "android": {
+      "package": "com.safarnaama.onsafar",
+      "adaptiveIcon": {
+        "backgroundColor": "#1A6B8A",
+        "foregroundImage": "./assets/adaptive-icon.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}

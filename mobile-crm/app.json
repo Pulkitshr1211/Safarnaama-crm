@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "Safarnaama CRM",
+    "slug": "safarnaama-crm",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#1A6B8A"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.safarnaama.crm"
+    },
+    "android": {
+      "package": "com.safarnaama.crm",
+      "adaptiveIcon": {
+        "backgroundColor": "#1A6B8A",
+        "foregroundImage": "./assets/adaptive-icon.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}
