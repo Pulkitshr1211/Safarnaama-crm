@@ -7154,6 +7154,7 @@ function EmailConfigSection({ toast$ }) {
  const [saving, setSaving] = useState(false);
  const [testing, setTesting] = useState(false);
  const [testingSmtp, setTestingSmtp] = useState(false);
+ const [smsDefault, setSmsDefault] = useState(() => localStorage.getItem("sfn_sms_default") !== "false");
  const [folders, setFolders] = useState([]);
  useEffect(() => {
   fetch("/api/email/config").then(r=>r.json()).then(d => {
@@ -7269,6 +7270,16 @@ function EmailConfigSection({ toast$ }) {
      } catch(e) { toast$(`Cannot reach backend: ${e.message}`, true); }
      setTestingSmtp(false);
     }} disabled={testingSmtp}>{testingSmtp?"Testing SMTP…":"Test SMTP (Sending)"}</Btn>
+   </div>
+   <div style={{ marginTop:20, paddingTop:16, borderTop:"1px solid #E2E8F0" }}>
+    <div style={{ fontSize:12, fontWeight:700, color:"#64748B", textTransform:"uppercase", letterSpacing:1, marginBottom:10 }}>SMS Notifications</div>
+    <label style={{ display:"flex", alignItems:"flex-start", gap:10, cursor:"pointer" }}>
+     <input type="checkbox" checked={smsDefault} onChange={e => { setSmsDefault(e.target.checked); localStorage.setItem("sfn_sms_default", e.target.checked ? "true" : "false"); }} style={{ marginTop:2, width:15, height:15, cursor:"pointer", flexShrink:0 }}/>
+     <div>
+      <div style={{ fontSize:13, fontWeight:600, color:"#1E293B" }}>📱 Send SMS by default</div>
+      <div style={{ fontSize:11, color:"#64748B", marginTop:3, lineHeight:1.5 }}>When enabled, the SMS checkbox will be pre-checked when activating trips, posting updates, and replying to support tickets. You can override it per action. Email is always sent regardless.</div>
+     </div>
+    </label>
    </div>
   </SettingsSection>
  );
@@ -12990,6 +13001,7 @@ function TicketDetailPanel({ t, lead, users, inp, resolveTicket, setTickets, toa
  const [reply, setReply] = useState("");
  const [posting, setPosting] = useState(false);
  const [replyErr, setReplyErr] = useState("");
+ const [sendSms, setSendSms] = useState(() => localStorage.getItem("sfn_sms_default") !== "false");
  const bottomRef = useRef(null);
  const authUser = (() => { try { return JSON.parse(localStorage.getItem("sfn_auth_user") || "{}"); } catch { return {}; } })();
 
@@ -13006,7 +13018,7 @@ function TicketDetailPanel({ t, lead, users, inp, resolveTicket, setTickets, toa
   if (!reply.trim()) return;
   setReplyErr(""); setPosting(true);
   try {
-   const r = await fetch(`/api/portal/admin/tickets/${t.id}/comments`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ message: reply.trim(), author_name: authUser?.name || "Support Agent" }) });
+   const r = await fetch(`/api/portal/admin/tickets/${t.id}/comments`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ message: reply.trim(), author_name: authUser?.name || "Support Agent", send_sms: sendSms }) });
    const c = await r.json();
    if (r.ok) { setComments(p => [...(p||[]), c]); setReply(""); }
    else setReplyErr(c.error || `Server error (${r.status})`);
@@ -13062,7 +13074,12 @@ function TicketDetailPanel({ t, lead, users, inp, resolveTicket, setTickets, toa
      {replyErr && <div style={{ background:"#FEF2F2", color:"#DC2626", borderRadius:5, padding:"6px 10px", fontSize:12 }}>{replyErr}</div>}
      <div style={{ display:"flex", gap: 8 }}>
       <input value={reply} onChange={e => setReply(e.target.value)} placeholder="Type a reply to customer…" style={{ ...inp, flex: 1 }}/>
-      <button type="submit" disabled={posting || !reply.trim()} style={{ background: "#1A6B8A", color: "#fff", border: "none", borderRadius: 6, padding: "8px 16px", fontSize: 12, fontWeight: 600, cursor: "pointer", flexShrink: 0, opacity: posting ? .6 : 1 }}>Reply</button>
+      <div style={{ display:"flex", flexDirection:"column", gap:5, flexShrink:0 }}>
+       <button type="submit" disabled={posting || !reply.trim()} style={{ background: "#1A6B8A", color: "#fff", border: "none", borderRadius: 6, padding: "8px 16px", fontSize: 12, fontWeight: 600, cursor: "pointer", opacity: posting ? .6 : 1 }}>Reply</button>
+       <label style={{ display:"flex", alignItems:"center", gap:4, fontSize:11, color:"#64748B", cursor:"pointer", justifyContent:"center" }}>
+        <input type="checkbox" checked={sendSms} onChange={e => setSendSms(e.target.checked)} style={{ cursor:"pointer" }}/> 📱 SMS
+       </label>
+      </div>
      </div>
     </form>
    )}
@@ -13555,9 +13572,11 @@ function TripsPanel({ customers, leads, users, inp, toast$ }) {
  const [creating, setCreating] = useState(false);
  const [newForm, setNewForm] = useState({ customer_id:"", title:"", destination:"", start_date:"", end_date:"" });
  const [saving, setSaving] = useState(false);
- const [updateMsg, setUpdateMsg] = useState({});  // { [tripId]: { message, update_type } }
+ const [updateMsg, setUpdateMsg] = useState({});  // { [tripId]: { message, update_type, sms } }
  const [postingUpd, setPostingUpd] = useState({});
+ const [tripSmsToggles, setTripSmsToggles] = useState({}); // { [tripId]: bool } for activate SMS
  const authUser = (() => { try { return JSON.parse(localStorage.getItem("sfn_auth_user")||"{}"); } catch { return {}; } })();
+ const getSmsDefault = () => localStorage.getItem("sfn_sms_default") !== "false";
 
  const load = () => fetch("/api/portal/admin/trips").then(r=>r.json()).then(setTrips).catch(()=>setTrips([]));
  useEffect(() => { load(); }, []);
@@ -13573,8 +13592,8 @@ function TripsPanel({ customers, leads, users, inp, toast$ }) {
   setSaving(false);
  };
 
- const toggleActivate = async (trip) => {
-  const r = await fetch(`/api/portal/admin/trips/${trip.id}/activate`, { method:"PATCH", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ is_active: !trip.is_active }) });
+ const toggleActivate = async (trip, sendSms) => {
+  const r = await fetch(`/api/portal/admin/trips/${trip.id}/activate`, { method:"PATCH", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ is_active: !trip.is_active, send_sms: !trip.is_active ? !!sendSms : false }) });
   const d = await r.json();
   if (r.ok) {
    setTrips(p => p.map(t => t.id===trip.id ? d : t));
@@ -13599,8 +13618,9 @@ function TripsPanel({ customers, leads, users, inp, toast$ }) {
  const postUpdate = async (tripId) => {
   const u = updateMsg[tripId]||{};
   if (!u.message?.trim()) return;
+  const sendSms = u.sms !== undefined ? u.sms : getSmsDefault();
   setPostingUpd(p => ({...p, [tripId]:true}));
-  const r = await fetch(`/api/portal/admin/trips/${tripId}/updates`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ message:u.message.trim(), update_type:u.update_type||"info", author_name: authUser?.name||"Team Safarnaama" }) });
+  const r = await fetch(`/api/portal/admin/trips/${tripId}/updates`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ message:u.message.trim(), update_type:u.update_type||"info", author_name: authUser?.name||"Team Safarnaama", send_sms: sendSms }) });
   const d = await r.json();
   if (r.ok) {
    setTrips(p => p.map(t => t.id===tripId ? { ...t, updates:[...(t.updates||[]),d] } : t));
@@ -13658,6 +13678,8 @@ function TripsPanel({ customers, leads, users, inp, toast$ }) {
     const isOpen = openTrip === trip.id;
     const cust = customers.find(c => c.id === trip.customer_id);
     const updMsgState = updateMsg[trip.id] || { message:"", update_type:"info" };
+    const smsForActivate = tripSmsToggles[trip.id] !== undefined ? tripSmsToggles[trip.id] : getSmsDefault();
+    const smsForUpdate = updMsgState.sms !== undefined ? updMsgState.sms : getSmsDefault();
     return (
      <div key={trip.id} style={{ background:"#fff", border:`1px solid ${trip.is_active ? "#86EFAC" : "#E2E8F0"}`, borderRadius:10, overflow:"hidden", marginBottom:10 }}>
       {/* Header */}
@@ -13667,7 +13689,12 @@ function TripsPanel({ customers, leads, users, inp, toast$ }) {
         <div style={{ fontSize:11, color:"#94A3B8", marginTop:2 }}>{cust?.name||trip.customer_id} · {trip.start_date||"No date"}{trip.end_date ? ` → ${trip.end_date}` : ""}</div>
        </div>
        <div style={{ background:trip.is_active?"#DCFCE7":"#F1F5F9", color:trip.is_active?"#166534":"#64748B", borderRadius:6, padding:"2px 10px", fontSize:11, fontWeight:700 }}>{trip.is_active?"Active":"Inactive"}</div>
-       <button onClick={()=>toggleActivate(trip)} style={{ background:trip.is_active?"#FEF2F2":"#F0FDF4", color:trip.is_active?"#DC2626":"#166534", border:`1px solid ${trip.is_active?"#FECACA":"#86EFAC"}`, borderRadius:6, padding:"4px 12px", fontSize:11, fontWeight:600, cursor:"pointer" }}>{trip.is_active?"Deactivate":"Activate"}</button>
+       {!trip.is_active && (
+        <label style={{ display:"flex", alignItems:"center", gap:4, fontSize:11, color:"#64748B", cursor:"pointer", whiteSpace:"nowrap" }}>
+         <input type="checkbox" checked={smsForActivate} onChange={e => setTripSmsToggles(p => ({...p, [trip.id]: e.target.checked}))} style={{ cursor:"pointer" }}/> 📱 SMS
+        </label>
+       )}
+       <button onClick={()=>toggleActivate(trip, smsForActivate)} style={{ background:trip.is_active?"#FEF2F2":"#F0FDF4", color:trip.is_active?"#DC2626":"#166534", border:`1px solid ${trip.is_active?"#FECACA":"#86EFAC"}`, borderRadius:6, padding:"4px 12px", fontSize:11, fontWeight:600, cursor:"pointer" }}>{trip.is_active?"Deactivate":"Activate"}</button>
        <button onClick={async ()=>{ if (!isOpen && trip.updates === undefined) { const r = await fetch(`/api/portal/admin/trips/${trip.id}/updates`); const u = await r.json(); setTrips(p=>p.map(t=>t.id===trip.id?{...t,updates:u}:t)); } setOpenTrip(isOpen?null:trip.id); }} style={{ background:"transparent", border:"1px solid #E2E8F0", borderRadius:6, padding:"4px 12px", fontSize:11, cursor:"pointer", color:"#64748B" }}>{isOpen?"▲ Close":"▼ Manage"}</button>
       </div>
 
@@ -13725,7 +13752,12 @@ function TripsPanel({ customers, leads, users, inp, toast$ }) {
          </div>
          <div style={{ display:"flex", gap:8 }}>
           <textarea value={updMsgState.message} onChange={e=>setUpdateMsg(p=>({...p,[trip.id]:{...(p[trip.id]||{}),message:e.target.value}}))} placeholder="Type a message, reminder, or flight info for the customer…" rows={2} style={{ ...inp, flex:1, resize:"none", lineHeight:1.5 }}/>
-          <button onClick={()=>postUpdate(trip.id)} disabled={postingUpd[trip.id]||!updMsgState.message?.trim()} style={{ background:"#1A6B8A", color:"#fff", border:"none", borderRadius:8, padding:"8px 16px", fontSize:12, fontWeight:600, cursor:"pointer", alignSelf:"flex-start", opacity:postingUpd[trip.id]?.6:1 }}>Post</button>
+          <div style={{ display:"flex", flexDirection:"column", gap:6, alignSelf:"flex-start" }}>
+           <button onClick={()=>postUpdate(trip.id)} disabled={postingUpd[trip.id]||!updMsgState.message?.trim()} style={{ background:"#1A6B8A", color:"#fff", border:"none", borderRadius:8, padding:"8px 16px", fontSize:12, fontWeight:600, cursor:"pointer", opacity:postingUpd[trip.id]?.6:1 }}>Post</button>
+           <label style={{ display:"flex", alignItems:"center", gap:4, fontSize:11, color:"#64748B", cursor:"pointer", justifyContent:"center" }}>
+            <input type="checkbox" checked={smsForUpdate} onChange={e=>setUpdateMsg(p=>({...p,[trip.id]:{...(p[trip.id]||{}),sms:e.target.checked}}))} style={{ cursor:"pointer" }}/> 📱 SMS
+           </label>
+          </div>
          </div>
         </div>
 

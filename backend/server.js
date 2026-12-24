@@ -1180,7 +1180,7 @@ app.put("/api/portal/admin/trips/:id", async (req, res) => {
 
 app.patch("/api/portal/admin/trips/:id/activate", async (req, res) => {
   try {
-    const { is_active } = req.body;
+    const { is_active, send_sms = true } = req.body;
     const { data, error } = await supabase.from("portal_trips").update({ is_active: !!is_active, updated_at: new Date().toISOString() }).eq("id", req.params.id).select().single();
     if (error) throw error;
     // Notify customer when trip is activated — try SMS first, fall back to email
@@ -1190,7 +1190,7 @@ app.patch("/api/portal/admin/trips/:id/activate", async (req, res) => {
       const tripName = data.title || data.destination || "your trip";
       const dates = data.start_date ? ` (${data.start_date}${data.end_date ? " to " + data.end_date : ""})` : "";
       // Try SMS
-      if (cust?.phone) {
+      if (cust?.phone && send_sms) {
         try {
           await sendSMS(cust.phone, `Hi ${cust.name||"there"}, your trip "${tripName}"${dates} is confirmed! Log in to your Safarnaama portal to view your itinerary. - Team Safarnaama`);
           sms_sent = true;
@@ -1229,7 +1229,7 @@ app.get("/api/portal/admin/trips/:id/updates", async (req, res) => {
 
 app.post("/api/portal/admin/trips/:id/updates", async (req, res) => {
   try {
-    const { message, update_type, author_name } = req.body;
+    const { message, update_type, author_name, send_sms = true } = req.body;
     if (!message?.trim()) return res.status(400).json({ error: "message required" });
     const upd = { id:`upd_${Date.now()}`, trip_id:req.params.id, message:message.trim(), update_type:update_type||"info", author_name:author_name||"Team Safarnaama", created_at:new Date().toISOString() };
     const { data, error } = await supabase.from("portal_trip_updates").insert(upd).select().single();
@@ -1243,7 +1243,7 @@ app.post("/api/portal/admin/trips/:id/updates", async (req, res) => {
         const tripName = trip.title || trip.destination || "your trip";
         const typeLabel = { flight:"Flight Info", reminder:"Reminder", important:"Important Update", info:"Trip Update" }[update_type] || "Trip Update";
         // SMS
-        if (cust?.phone) {
+        if (cust?.phone && send_sms) {
           try {
             await sendSMS(cust.phone, `${typeLabel} on "${tripName}": ${upd.message.substring(0,100)}${upd.message.length>100?"...":""} - Safarnaama`);
           } catch (e) { console.warn("[trip update sms]", e.message); }
@@ -1350,13 +1350,25 @@ app.get("/api/portal/admin/tickets/:id/comments", async (req, res) => {
 });
 
 app.post("/api/portal/admin/tickets/:id/comments", async (req, res) => {
-  const { message, author_name } = req.body;
+  const { message, author_name, send_sms = false } = req.body;
   if (!message?.trim()) return res.status(400).json({ error: "Message required" });
   try {
     const comment = { id: `c${Date.now()}`, ticket_id: req.params.id, author_name: author_name || "Support Agent", author_type: "agent", message: message.trim(), created_at: new Date().toISOString() };
     const { data, error } = await supabase.from("portal_ticket_comments").insert(comment).select().single();
     if (error) throw error;
     res.json(data || comment);
+    if (send_sms) {
+      try {
+        const { data: ticket } = await supabase.from("portal_tickets").select("subject,customer_id").eq("id", req.params.id).single();
+        if (ticket?.customer_id) {
+          const { data: cust } = await supabase.from("portal_customers").select("name,phone").eq("id", ticket.customer_id).single();
+          if (cust?.phone) {
+            const preview = comment.message.substring(0, 80) + (comment.message.length > 80 ? "…" : "");
+            await sendSMS(cust.phone, `Support reply on "${ticket.subject || "your ticket"}": ${preview} - Safarnaama`);
+          }
+        }
+      } catch (e) { console.warn("[ticket comment sms]", e.message); }
+    }
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -2972,7 +2984,7 @@ const MSG91_AUTHKEY        =  process.env.MSG91_AUTHKEY       || "";
 const MSG91_SENDER         =  process.env.MSG91_SENDER_ID     || "SAFARN";
 const MSG91_WA_NUMBER      =  process.env.MSG91_WA_INTEGRATED_NUMBER || "";
 const MSG91_WA_TPL         =  process.env.MSG91_WA_TEMPLATE_ID || "";
-const FAST2SMS_KEY         =  process.env.FAST2SMS_API_KEY    || "";
+// FAST2SMS_KEY already declared at top of file
 
 async function sendNotification(notifCfg, message) {
  if (!notifCfg?.enabled) return;
