@@ -13565,8 +13565,16 @@ function TripsPanel({ customers, leads, users, inp, toast$ }) {
  const toggleActivate = async (trip) => {
   const r = await fetch(`/api/portal/admin/trips/${trip.id}/activate`, { method:"PATCH", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ is_active: !trip.is_active }) });
   const d = await r.json();
-  if (r.ok) { setTrips(p => p.map(t => t.id===trip.id ? d : t)); toast$(d.is_active ? "Trip activated — visible to customer ✓" : "Trip deactivated"); }
-  else toast$(d.error||"Failed", true);
+  if (r.ok) {
+   setTrips(p => p.map(t => t.id===trip.id ? d : t));
+   if (d.is_active) {
+    if (d.email_sent) toast$("Trip activated — confirmation email sent to customer ✓");
+    else if (d.email_error) toast$(`Trip activated, but email failed: ${d.email_error}`, true);
+    else toast$("Trip activated — visible to customer ✓");
+   } else {
+    toast$("Trip deactivated");
+   }
+  } else toast$(d.error||"Failed", true);
  };
 
  const saveDay = async (trip, days) => {

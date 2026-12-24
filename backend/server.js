@@ -1164,12 +1164,14 @@ app.patch("/api/portal/admin/trips/:id/activate", async (req, res) => {
     const { is_active } = req.body;
     const { data, error } = await supabase.from("portal_trips").update({ is_active: !!is_active, updated_at: new Date().toISOString() }).eq("id", req.params.id).select().single();
     if (error) throw error;
-    res.json(data);
-    // Send email to customer when trip is activated
+    // Send confirmation email and report result back to frontend
+    let email_sent = false, email_error = null;
     if (is_active && data?.customer_id) {
       try {
         const { data: cust } = await supabase.from("portal_customers").select("name,email").eq("id", data.customer_id).single();
-        if (cust?.email) {
+        if (!cust?.email) {
+          email_error = "Customer has no email address on record";
+        } else {
           await sendCrmEmail(cust.email, `Your trip is confirmed — ${data.title || data.destination || "Safarnaama"}`,
             `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px">
               <h2 style="color:#1A6B8A;margin-bottom:8px">✈️ Your Trip is Confirmed!</h2>
@@ -1183,9 +1185,14 @@ app.patch("/api/portal/admin/trips/:id/activate", async (req, res) => {
               <p style="color:#94A3B8;font-size:12px">— Team Safarnaama Holidays</p>
             </div>`
           );
+          email_sent = true;
         }
-      } catch (e) { console.warn("[trip activate email]", e.message); }
+      } catch (e) {
+        email_error = e.message;
+        console.warn("[trip activate email]", e.message);
+      }
     }
+    res.json({ ...data, email_sent, email_error });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
