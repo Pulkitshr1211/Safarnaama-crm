@@ -2953,6 +2953,18 @@ async function getEmailCfg() {
  return null;
 }
 
+// Get email config for a specific CRM user (personal > global fallback)
+async function getUserEmailCfg(userId) {
+ if (userId) {
+  try {
+   const { data } = await db.from("app_settings").select("value").eq("key", `email_config_${userId}`).limit(1);
+   if (data?.[0]?.value?.imap_host) return { ...data[0].value, _isPersonal: true };
+  } catch {}
+ }
+ const global = await getEmailCfg();
+ return global ? { ...global, _isPersonal: false } : null;
+}
+
 // ── NOTIFICATION CONFIG ────────────────────────────────────────────────────
 // Only user preferences (phone, timeout, enabled) are in DB.
 // Provider credentials live in .env — see NOTIF_PROVIDER / TWILIO_* / MSG91_* below.
@@ -3163,13 +3175,13 @@ function buildImapClient(cfg) {
  });
 }
 
-// GET /api/email/config — returns config without password
+// GET /api/email/config — returns config for current user (personal > global fallback)
 app.get("/api/email/config", async (req, res) => {
  try {
-  const cfg = await getEmailCfg();
+  const cfg = await getUserEmailCfg(req.userId);
   if (!cfg) return res.json({ configured: false });
-  const { password, ...safe } = cfg;
-  res.json({ ...safe, configured: true, passwordSet: !!password });
+  const { password, _isPersonal, ...safe } = cfg;
+  res.json({ ...safe, configured: true, passwordSet: !!password, isPersonal: !!_isPersonal });
  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -3213,10 +3225,10 @@ app.get("/api/debug/ip", async (req, res) => {
  }
 });
 
-// PUT /api/email/config — save (preserves existing password if not changed)
+// PUT /api/email/config — save per-user personal config (preserves existing password if not changed)
 app.put("/api/email/config", async (req, res) => {
  try {
-  const existing = await getEmailCfg();
+  const existing = await getUserEmailCfg(req.userId);
   const body = { ...req.body };
   // Preserve existing password if blank/placeholder sent
   if (!body.password || body.password.startsWith("●") || body.password === "********") {
@@ -3224,32 +3236,33 @@ app.put("/api/email/config", async (req, res) => {
   }
   if (!body.password) return res.status(400).json({ error: "Password is required — enter your email account password" });
 
-  console.log("[email-config] saving for:", body.username || "(no username)");
-  const result = await saveEmailCfg(body);
-
-  if (result.dbOk) {
-   // Saved to both Supabase and file — fully persistent
-   return res.json({ success: true });
-  }
-  if (result.fileOk && !result.dbOk) {
-   // Saved to file only — will survive this session but not a fresh deploy
-   return res.status(207).json({
-    success: true,
-    warning: `Config saved locally but NOT in database. On next backend restart it may be lost. DB error: ${result.dbError||"Supabase not configured"}. Fix: check Settings → Email, re-enter password and save again after fixing DB.`,
-   });
-  }
-  // Both failed
-  return res.status(500).json({ error: `Save failed — file: ${result.fileOk?"ok":"failed"}, DB: ${result.dbError||"not configured"}` });
+  const userKey = `email_config_${req.userId}`;
+  console.log("[email-config] saving personal config for user:", req.userId, "account:", body.username || "(no username)");
+  const ts = new Date().toISOString();
+  const { error } = await db.from("app_settings").upsert(
+   { key: userKey, value: body, updated_at: ts },
+   { onConflict: "key" }
+  );
+  if (error) return res.status(500).json({ error: `Save failed: ${error.message}` });
+  return res.json({ success: true });
  } catch (e) {
   console.error("[email-config] unexpected error:", e.message);
   res.status(500).json({ error: e.message });
  }
 });
 
+// DELETE /api/email/config — remove user's personal config (reverts to global/shared)
+app.delete("/api/email/config", async (req, res) => {
+ try {
+  await db.from("app_settings").delete().eq("key", `email_config_${req.userId}`);
+  res.json({ ok: true });
+ } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // POST /api/email/test — test IMAP connection with phased diagnostics
 app.post("/api/email/test", async (req, res) => {
  const net = require("net");
- const cfg = await getEmailCfg();
+ const cfg = await getUserEmailCfg(req.userId);
  if (!cfg?.imap_host) return res.status(400).json({ error: "IMAP host not configured" });
  if (!cfg?.password)  return res.status(400).json({ error: "Password not saved — re-enter password and click Save Configuration first" });
 
@@ -3293,7 +3306,7 @@ app.post("/api/email/test-sendgrid", async (req, res) => {
 // POST /api/email/test-smtp — test SMTP with TCP + auth phases
 app.post("/api/email/test-smtp", async (req, res) => {
  const net = require("net");
- const cfg = await getEmailCfg();
+ const cfg = await getUserEmailCfg(req.userId);
  if (!cfg?.smtp_host) return res.status(400).json({ error: "SMTP host not configured" });
  if (!cfg?.password)  return res.status(400).json({ error: "Password not saved — re-enter and Save Configuration first" });
  const port = Number(cfg.smtp_port) || 465;
@@ -3321,7 +3334,7 @@ app.post("/api/email/test-smtp", async (req, res) => {
 // GET /api/email/folders — list IMAP folders (helps identify Sent folder name)
 app.get("/api/email/folders", async (req, res) => {
  try {
-  const cfg = await getEmailCfg();
+  const cfg = await getUserEmailCfg(req.userId);
   if (!cfg?.password) return res.status(400).json({ error: "Email not configured" });
   const client = buildImapClient(cfg);
   await client.connect();
@@ -3336,7 +3349,7 @@ app.post("/api/email/fetch", async (req, res) => {
  try {
   const { emailAddress } = req.body;
   if (!emailAddress) return res.status(400).json({ error: "emailAddress required" });
-  const cfg = await getEmailCfg();
+  const cfg = await getUserEmailCfg(req.userId);
   if (!cfg?.password) return res.status(400).json({ error: "Email not configured" });
 
   const emails = [];
@@ -3403,7 +3416,7 @@ app.post("/api/email/body", async (req, res) => {
  try {
   const { uid, folder = "INBOX" } = req.body;
   if (!uid) return res.status(400).json({ error: "uid required" });
-  const cfg = await getEmailCfg();
+  const cfg = await getUserEmailCfg(req.userId);
   if (!cfg?.password) return res.status(400).json({ error: "Email not configured" });
 
   const client = buildImapClient(cfg);
@@ -3478,8 +3491,8 @@ app.post("/api/email/send", async (req, res) => {
   if (!to || !subject) return res.status(400).json({ error: "to and subject required" });
 
   const useSendGrid = SENDGRID_KEY?.startsWith("SG.");
-  const cfg = await getEmailCfg();
-  if (!useSendGrid && !cfg?.password) return res.status(400).json({ error: "Email not configured — add SendGrid key or configure SMTP in Settings" });
+  const cfg = await getUserEmailCfg(req.userId);
+  if (!useSendGrid && !cfg?.password) return res.status(400).json({ error: "Email not configured — configure your personal email in Settings → Email" });
 
   let finalHtml = html || body || "";
   const fileAttachments = Array.isArray(attachments) ? attachments.map(a => ({

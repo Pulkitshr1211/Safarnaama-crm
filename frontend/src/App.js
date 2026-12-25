@@ -4063,6 +4063,7 @@ function PageVendorRequests({ leads, vendors, toast$ }) {
 // ─── PAGE: EMAIL ──────────────────────────────────────────────────────────────
 function PageEmail({ leads, toast$ }) {
  const [configured, setConfigured] = useState(null);
+ const [emailAccount, setEmailAccount] = useState({ username:"", isPersonal:false });
  const [selectedLead, setSelectedLead]   = useState(null);
  const [search, setSearch]               = useState("");
  const [emails, setEmails]               = useState([]);
@@ -4076,7 +4077,10 @@ function PageEmail({ leads, toast$ }) {
  const [sending, setSending]             = useState(false);
 
  useEffect(() => {
-  fetch("/api/email/config").then(r=>r.json()).then(d=>setConfigured(d.configured)).catch(()=>setConfigured(false));
+  fetch("/api/email/config").then(r=>r.json()).then(d=>{
+   setConfigured(d.configured);
+   if (d.configured) setEmailAccount({ username: d.username||"", isPersonal: !!d.isPersonal });
+  }).catch(()=>setConfigured(false));
  }, []);
 
  const emailLeads = (leads||[]).filter(l=>l.email?.trim());
@@ -4153,7 +4157,12 @@ function PageEmail({ leads, toast$ }) {
    {/* ── Left: Contact list ── */}
    <div style={{ width:260, borderRight:"1px solid #E6ECF5", display:"flex", flexDirection:"column", background:"#fff", flexShrink:0 }}>
     <div style={{ padding:"14px 14px 10px", borderBottom:"1px solid #F1F5F9" }}>
-     <div style={{ fontWeight:700, fontSize:13, color:"#0F172A", marginBottom:8 }}>Contacts</div>
+     <div style={{ fontWeight:700, fontSize:13, color:"#0F172A", marginBottom:4 }}>Contacts</div>
+     {emailAccount.username && (
+      <div style={{ fontSize:10, color: emailAccount.isPersonal?"#166534":"#92400E", background: emailAccount.isPersonal?"#F0FDF4":"#FFF7ED", border:`1px solid ${emailAccount.isPersonal?"#86EFAC":"#FED7AA"}`, borderRadius:5, padding:"3px 7px", marginBottom:7 }}>
+       {emailAccount.isPersonal ? "✓ Your account: " : "Shared: "}<strong>{emailAccount.username}</strong>
+      </div>
+     )}
      <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search leads…"
       style={{ width:"100%", background:"#F8FAFC", border:"1px solid #E6ECF5", borderRadius:8, padding:"7px 11px", fontSize:12, color:"#0F172A", outline:"none", boxSizing:"border-box", fontFamily:"inherit" }}/>
     </div>
@@ -7242,15 +7251,16 @@ function EmailConfigSection({ toast$ }) {
  const [testing, setTesting] = useState(false);
  const [testingSmtp, setTestingSmtp] = useState(false);
  const [testingSg, setTestingSg] = useState(false);
+ const [isPersonal, setIsPersonal] = useState(false);
  const [smsDefault, setSmsDefault] = useState(() => localStorage.getItem("sfn_sms_default") !== "false");
  const [folders, setFolders] = useState([]);
- useEffect(() => {
+ const loadConfig = () => {
   fetch("/api/email/config").then(r=>r.json()).then(d => {
-   if (d.configured) setCfg(prev => ({ ...DEFAULTS, ...d, password:"" }));
+   if (d.configured) { setCfg(prev => ({ ...DEFAULTS, ...d, password:"" })); setIsPersonal(!!d.isPersonal); }
    setLoaded(true);
   }).catch(() => setLoaded(true));
- // eslint-disable-next-line react-hooks/exhaustive-deps
- }, []);
+ };
+ useEffect(() => { loadConfig(); }, []);// eslint-disable-line react-hooks/exhaustive-deps
  const lbl = { display:"block", color:"#64748B", fontSize:11, fontWeight:700, textTransform:"uppercase", letterSpacing:1, marginBottom:5 };
  const inp = { width:"100%", background:"#FFFFFF", border:"1px solid #D5E1EE", borderRadius:8, padding:"9px 13px", color:"#0F172A", fontSize:13, outline:"none", boxSizing:"border-box", fontFamily:"inherit" };
  const sel = { ...inp, cursor:"pointer" };
@@ -7260,16 +7270,23 @@ function EmailConfigSection({ toast$ }) {
    const res = await fetch("/api/email/config", { method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(cfg) });
    let d;
    try { d = await res.json(); } catch { d = { error: `Server returned non-JSON (status ${res.status}) — check backend console for errors` }; }
-   if (res.status === 200) {
-    toast$("Email configuration saved to database ✓");
-   } else if (res.status === 207) {
-    // Saved to file only — DB failed, show prominent warning
-    toast$("⚠ Saved locally only — database save failed. Config will be lost on backend restart. Check backend console for DB error.", true);
+   if (res.ok) {
+    toast$("Personal email config saved ✓ — the Email module will now use your account");
+    setIsPersonal(true);
    } else {
     toast$(d?.error || `Save failed (HTTP ${res.status})`, true);
    }
   } catch (e) { toast$(`Cannot reach backend: ${e.message}`, true); }
   setSaving(false);
+ };
+ const clearPersonal = async () => {
+  if (!window.confirm("Remove your personal email config and revert to the shared account?")) return;
+  try {
+   await fetch("/api/email/config", { method:"DELETE" });
+   setCfg(DEFAULTS); setIsPersonal(false);
+   toast$("Personal config removed — will now use the shared/global email account");
+   loadConfig();
+  } catch (e) { toast$("Failed to clear config: " + e.message, true); }
  };
  const test = async () => {
   setTesting(true);
@@ -7298,8 +7315,14 @@ function EmailConfigSection({ toast$ }) {
     SMTP: <code style={{ background:"#DBEAFE", padding:"1px 5px", borderRadius:4 }}>smtpout.secureserver.net</code> · Port <strong>465</strong> · SSL/TLS<br/>
     Username = your full email address &nbsp;·&nbsp; Password = cPanel email password (not Google/Microsoft password)
    </div>
-   <div style={{ fontSize:12, color:"#92400E", background:"#FFF7ED", border:"1px solid #FED7AA", borderRadius:8, padding:"10px 14px", marginBottom:16 }}>
-    Settings are saved securely to the database — they persist across restarts. Password is write-only and never shown after saving.
+   <div style={{ fontSize:12, background: isPersonal ? "#F0FDF4" : "#FFF7ED", border:`1px solid ${isPersonal?"#86EFAC":"#FED7AA"}`, borderRadius:8, padding:"10px 14px", marginBottom:16, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+    <span style={{ color: isPersonal?"#166534":"#92400E" }}>
+     {isPersonal
+      ? <>✓ <strong>Your personal email</strong> — the Email module uses <strong>{cfg.username||"this account"}</strong> for your inbox.</>
+      : <>Using the <strong>shared / global email account</strong>. Configure your own below so only your emails are shown.</>
+     }
+    </span>
+    {isPersonal && <button onClick={clearPersonal} style={{ background:"none", border:"1px solid #86EFAC", borderRadius:6, color:"#166534", fontSize:11, cursor:"pointer", padding:"3px 10px", marginLeft:12, whiteSpace:"nowrap" }}>Remove personal config</button>}
    </div>
    <div style={{ fontWeight:700, fontSize:13, color:"#0F172A", marginBottom:10 }}>Account</div>
    <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14, marginBottom:16 }}>
