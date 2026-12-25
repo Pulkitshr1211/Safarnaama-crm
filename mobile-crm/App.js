@@ -1,157 +1,192 @@
 import React, { useState, useEffect } from "react";
-import { View, Text, TouchableOpacity, ActivityIndicator, StatusBar, StyleSheet } from "react-native";
-import { NavigationContainer } from "@react-navigation/native";
-import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
-import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import {
+  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  ActivityIndicator, Alert, StatusBar, Platform,
+} from "react-native";
+import { WebView } from "react-native-webview";
+import * as SecureStore from "expo-secure-store";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
 
-import { getToken, clearToken } from "./src/api";
-import { colors } from "./src/theme";
-import LoginScreen from "./src/screens/LoginScreen";
-import DashboardScreen from "./src/screens/DashboardScreen";
-import LeadsScreen from "./src/screens/LeadsScreen";
-import LeadDetailScreen from "./src/screens/LeadDetailScreen";
-import TripsScreen from "./src/screens/TripsScreen";
-import TicketsScreen from "./src/screens/TicketsScreen";
-import InvoicesScreen from "./src/screens/InvoicesScreen";
+const API = "https://safarnaama-crm-production.up.railway.app";
 
-const Tab = createBottomTabNavigator();
-const LeadsStack = createNativeStackNavigator();
-
-export function AppHeader({ title, onLogout, showBack, onBack }) {
+function LoginScreen({ onLogin }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
   const insets = useSafeAreaInsets();
+
+  const login = async () => {
+    if (!email.trim() || !password.trim()) {
+      Alert.alert("Error", "Please enter email and password");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch(`${API}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        Alert.alert("Login Failed", data.error || "Invalid credentials");
+        return;
+      }
+      await SecureStore.setItemAsync("sfn_crm_token", data.token);
+      onLogin(data.token);
+    } catch {
+      Alert.alert("Connection Error", "Could not reach server. Check your internet connection.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
-    <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-      <View style={styles.headerLeft}>
-        {showBack ? (
-          <TouchableOpacity onPress={onBack} style={styles.backBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-            <Ionicons name="arrow-back" size={22} color={colors.brand} />
-          </TouchableOpacity>
-        ) : (
-          <View style={styles.logoCircle}>
-            <Text style={styles.logoLetter}>S</Text>
-          </View>
-        )}
-        <View>
-          <Text style={styles.appName}>Safarnaama CRM</Text>
-          {title ? <Text style={styles.tabTitle}>{title}</Text> : null}
-        </View>
+    <View style={[s.loginScreen, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
+      <StatusBar barStyle="light-content" backgroundColor="#1a3c5e" />
+      <View style={s.logoBox}>
+        <Text style={s.logoEmoji}>✈</Text>
+        <Text style={s.appName}>Safarnaama CRM</Text>
+        <Text style={s.tagline}>Agent Portal</Text>
       </View>
-      {onLogout && (
-        <TouchableOpacity onPress={onLogout} style={styles.logoutBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-          <Ionicons name="log-out-outline" size={22} color={colors.textSub} />
+      <View style={s.card}>
+        <Text style={s.cardTitle}>Sign In</Text>
+        <TextInput
+          style={s.input}
+          placeholder="Email address"
+          placeholderTextColor="#94a3b8"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          autoComplete="email"
+        />
+        <TextInput
+          style={s.input}
+          placeholder="Password"
+          placeholderTextColor="#94a3b8"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+        />
+        <TouchableOpacity style={s.btn} onPress={login} disabled={loading}>
+          {loading
+            ? <ActivityIndicator color="#fff" />
+            : <Text style={s.btnText}>Sign In</Text>
+          }
         </TouchableOpacity>
-      )}
+      </View>
     </View>
   );
 }
 
-function LeadsNavigator({ onLogout }) {
-  return (
-    <LeadsStack.Navigator screenOptions={{ headerShown: false }}>
-      <LeadsStack.Screen name="LeadsList">
-        {props => <LeadsScreen {...props} onLogout={onLogout} />}
-      </LeadsStack.Screen>
-      <LeadsStack.Screen name="LeadDetail" component={LeadDetailScreen} />
-    </LeadsStack.Navigator>
-  );
-}
+function CRMView({ token, onLogout }) {
+  const insets = useSafeAreaInsets();
 
-function MainTabs({ onLogout }) {
+  // Inject token into localStorage before the CRM SPA boots
+  const injectedJS = `
+    (function(){
+      try { localStorage.setItem('sfn_auth_token', ${JSON.stringify(token)}); } catch(e) {}
+    })();
+    true;
+  `;
+
   return (
-    <Tab.Navigator
-      screenOptions={({ route }) => ({
-        tabBarIcon: ({ focused, color, size }) => {
-          const icons = {
-            Dashboard: focused ? "grid" : "grid-outline",
-            Leads: focused ? "people" : "people-outline",
-            Trips: focused ? "airplane" : "airplane-outline",
-            Tickets: focused ? "chatbubbles" : "chatbubbles-outline",
-            Invoices: focused ? "receipt" : "receipt-outline",
-          };
-          return <Ionicons name={icons[route.name]} size={size} color={color} />;
-        },
-        tabBarActiveTintColor: colors.brand,
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarStyle: {
-          borderTopColor: colors.border,
-          backgroundColor: "#fff",
-          height: 60,
-          paddingBottom: 6,
-          paddingTop: 4,
-        },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
-        headerShown: false,
-      })}
-    >
-      <Tab.Screen name="Dashboard">
-        {() => <DashboardScreen onLogout={onLogout} />}
-      </Tab.Screen>
-      <Tab.Screen name="Leads">
-        {props => <LeadsNavigator {...props} onLogout={onLogout} />}
-      </Tab.Screen>
-      <Tab.Screen name="Trips">
-        {() => <TripsScreen onLogout={onLogout} />}
-      </Tab.Screen>
-      <Tab.Screen name="Tickets">
-        {() => <TicketsScreen onLogout={onLogout} />}
-      </Tab.Screen>
-      <Tab.Screen name="Invoices">
-        {() => <InvoicesScreen onLogout={onLogout} />}
-      </Tab.Screen>
-    </Tab.Navigator>
+    <View style={{ flex: 1, backgroundColor: "#1a3c5e" }}>
+      <View style={[s.header, { paddingTop: insets.top }]}>
+        <Text style={s.headerTitle}>✈ Safarnaama CRM</Text>
+        <TouchableOpacity onPress={onLogout} style={s.logoutBtn}>
+          <Text style={s.logoutText}>Sign Out</Text>
+        </TouchableOpacity>
+      </View>
+      <WebView
+        source={{ uri: API }}
+        injectedJavaScriptBeforeContentLoaded={injectedJS}
+        style={{ flex: 1 }}
+        startInLoadingState
+        renderLoading={() => (
+          <View style={s.loader}>
+            <ActivityIndicator size="large" color="#2563eb" />
+            <Text style={s.loaderText}>Loading CRM…</Text>
+          </View>
+        )}
+      />
+    </View>
   );
 }
 
 export default function App() {
-  const [loggedIn, setLoggedIn] = useState(false);
+  const [token, setToken] = useState(null);
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    getToken().then(t => {
-      setLoggedIn(!!t);
-      setChecking(false);
-    });
+    SecureStore.getItemAsync("sfn_crm_token")
+      .then(t => { if (t) setToken(t); })
+      .finally(() => setChecking(false));
   }, []);
 
-  const logout = async () => {
-    await clearToken();
-    setLoggedIn(false);
+  const handleLogout = async () => {
+    await SecureStore.deleteItemAsync("sfn_crm_token");
+    setToken(null);
   };
 
   if (checking) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#fff" }}>
-        <ActivityIndicator size="large" color={colors.brand} />
-      </View>
+      <SafeAreaProvider>
+        <View style={s.splash}>
+          <ActivityIndicator size="large" color="#2563eb" />
+        </View>
+      </SafeAreaProvider>
     );
   }
 
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle="dark-content" backgroundColor="#fff" />
-      <NavigationContainer>
-        {loggedIn ? <MainTabs onLogout={logout} /> : <LoginScreen onLogin={() => setLoggedIn(true)} />}
-      </NavigationContainer>
+      {token
+        ? <CRMView token={token} onLogout={handleLogout} />
+        : <LoginScreen onLogin={setToken} />
+      }
     </SafeAreaProvider>
   );
 }
 
-const styles = StyleSheet.create({
+const s = StyleSheet.create({
+  splash: { flex: 1, backgroundColor: "#f8fafc", justifyContent: "center", alignItems: "center" },
+  loginScreen: { flex: 1, backgroundColor: "#1a3c5e" },
+  logoBox: { alignItems: "center", paddingVertical: 36 },
+  logoEmoji: { fontSize: 60, marginBottom: 10 },
+  appName: { fontSize: 26, fontWeight: "700", color: "#fff", letterSpacing: 0.5 },
+  tagline: { fontSize: 14, color: "#93c5fd", marginTop: 6 },
+  card: {
+    backgroundColor: "#fff", borderRadius: 20, marginHorizontal: 24,
+    padding: 24, elevation: 10, shadowColor: "#000", shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15, shadowRadius: 10,
+  },
+  cardTitle: { fontSize: 20, fontWeight: "700", color: "#1e3a5f", marginBottom: 20 },
+  input: {
+    borderWidth: 1, borderColor: "#e2e8f0", borderRadius: 10,
+    paddingHorizontal: 14, paddingVertical: 13, fontSize: 15,
+    color: "#1a202c", marginBottom: 14, backgroundColor: "#f8fafc",
+  },
+  btn: {
+    backgroundColor: "#2563eb", borderRadius: 10, paddingVertical: 15,
+    alignItems: "center", elevation: 3, marginTop: 4,
+  },
+  btnText: { color: "#fff", fontSize: 16, fontWeight: "600" },
   header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    backgroundColor: "#fff", paddingHorizontal: 16, paddingBottom: 12,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
+    backgroundColor: "#1a3c5e", flexDirection: "row",
+    alignItems: "center", justifyContent: "space-between",
+    paddingHorizontal: 16, paddingBottom: 12,
   },
-  headerLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
-  logoCircle: {
-    width: 34, height: 34, borderRadius: 17, backgroundColor: colors.brand,
-    alignItems: "center", justifyContent: "center",
+  headerTitle: { color: "#fff", fontSize: 17, fontWeight: "700" },
+  logoutBtn: {
+    paddingVertical: 6, paddingHorizontal: 12,
+    backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 8,
   },
-  logoLetter: { fontSize: 16, fontWeight: "800", color: "#fff" },
-  appName: { fontSize: 15, fontWeight: "800", color: colors.brand, lineHeight: 20 },
-  tabTitle: { fontSize: 11, color: colors.textMuted, fontWeight: "500" },
-  backBtn: { padding: 4, marginRight: 2 },
-  logoutBtn: { padding: 6 },
+  logoutText: { color: "#fff", fontSize: 14, fontWeight: "500" },
+  loader: {
+    position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
+    justifyContent: "center", alignItems: "center", backgroundColor: "#f8fafc",
+  },
+  loaderText: { marginTop: 12, color: "#64748b", fontSize: 14 },
 });
