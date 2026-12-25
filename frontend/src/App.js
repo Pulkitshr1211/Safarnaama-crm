@@ -5926,14 +5926,22 @@ function PageTasks({ tasks, setTasks, users, leads, currentUser, isAdmin, onCrea
 function PageUsers({ users, setUsers, roles, currentUser, isAdmin, toast$ }) {
  const [showAdd, setShowAdd] = useState(false);
  const [form, setForm] = useState({ name:"", email:"", role:"User" });
+ const [saving, setSaving] = useState(false);
 
- const saveUser = () => {
+ const saveUser = async () => {
  if (!isAdmin) return toast$("Only Admin can create users", true);
  if (!form.name.trim() || !form.email.trim()) return toast$("Name and email are required", true);
- setUsers(p => [...p, { id:genId("U"), name:form.name, email:form.email, role:form.role, status:"Active", created_at:today() }]);
- setForm({ name:"", email:"", role:"User" });
- setShowAdd(false);
- toast$("User created successfully");
+ setSaving(true);
+ try {
+  const newUser = { id:genId("U"), name:form.name.trim(), email:form.email.trim().toLowerCase(), role:form.role, status:"Active", created_at:today() };
+  const created = await API("POST", "/api/users", newUser);
+  setUsers(p => [...p, created]);
+  setForm({ name:"", email:"", role:"User" });
+  setShowAdd(false);
+  toast$(`User created. Welcome email with temporary password sent to ${created.email || form.email}`);
+ } catch(e) {
+  toast$("Failed to create user: " + e.message, true);
+ } finally { setSaving(false); }
  };
 
  const updateUserRole = (id, role) => {
@@ -5944,6 +5952,14 @@ function PageUsers({ users, setUsers, roles, currentUser, isAdmin, toast$ }) {
  const toggleUserStatus = (id) => {
  if (!isAdmin) return;
  setUsers(p => p.map(u => u.id === id ? { ...u, status:u.status === "Active" ? "Inactive" : "Active" } : u));
+ };
+
+ const resendInvite = async (u) => {
+ if (!isAdmin) return;
+ try {
+  await API("POST", "/api/auth/forgot-password", { email: u.email });
+  toast$(`Temporary password sent to ${u.email}`);
+ } catch(e) { toast$("Failed to send invite: " + e.message, true); }
  };
 
  return (
@@ -5965,8 +5981,8 @@ function PageUsers({ users, setUsers, roles, currentUser, isAdmin, toast$ }) {
  </F>
  </div>
  <div style={{ display:"flex", justifyContent:"flex-end", gap:10 }}>
- <Btn v="secondary" onClick={()=>setShowAdd(false)}>Cancel</Btn>
- <Btn v="success" icon="check" onClick={saveUser}>Create User</Btn>
+ <Btn v="secondary" onClick={()=>setShowAdd(false)} disabled={saving}>Cancel</Btn>
+ <Btn v="success" icon="check" onClick={saveUser} disabled={saving}>{saving ? "Creating…" : "Create User"}</Btn>
  </div>
  </div>
  )}
@@ -5987,8 +6003,9 @@ function PageUsers({ users, setUsers, roles, currentUser, isAdmin, toast$ }) {
  </Sel>
  </td>
  <td style={{ padding:"10px 13px" }}><Badge status={u.status}/></td>
- <td style={{ padding:"10px 13px" }}>
+ <td style={{ padding:"10px 13px", display:"flex", gap:6 }}>
  <Btn v="secondary" s={{ padding:"3px 8px", fontSize:11 }} disabled={!isAdmin} onClick={()=>toggleUserStatus(u.id)}>{u.status === "Active" ? "Deactivate" : "Activate"}</Btn>
+ <Btn v="secondary" s={{ padding:"3px 8px", fontSize:11 }} disabled={!isAdmin} onClick={()=>resendInvite(u)} title="Send temporary password to user's email">Resend Invite</Btn>
  </td>
  </tr>
  ))}

@@ -5403,9 +5403,52 @@ app.get("/api/users", async (req, res) => {
 app.post("/api/users", async (req, res) => {
  const row = { ...req.body, tenant_id: req.tenantId, created_at: req.body.created_at || new Date(), updated_at: new Date() };
  if (!row.id) row.id = genId("U");
+
+ // Check if this user already has credentials (avoid overwriting on re-sync)
+ const { data: existing } = await db.from("crm_users").select("password_hash, temp_password_hash").eq("id", row.id).single();
+ const isNew = !existing?.password_hash && !existing?.temp_password_hash;
+
+ let tempPass = null;
+ if (isNew && row.email) {
+  tempPass = generateTempPassword();
+  const salt = generateSalt();
+  row.temp_password_hash = hashPassword(tempPass, salt);
+  row.temp_password_salt = salt;
+  // Placeholder so the "No password set" check in /api/auth/login doesn't block temp-password login
+  row.password_hash = "PENDING_FIRST_LOGIN";
+  row.password_salt = "";
+ }
+
  const { data, error } = await db.from("crm_users").upsert(row, { onConflict: "id" }).select().single();
  if (error) return res.status(400).json({ error: error.message });
- res.status(201).json(data);
+
+ if (tempPass) {
+  const loginUrl = process.env.CRM_URL || "https://safarnaama-crm-production.up.railway.app";
+  const html = `
+   <div style="font-family:sans-serif;max-width:480px;margin:0 auto">
+    <div style="background:#0D2030;padding:24px;border-radius:12px 12px 0 0;text-align:center">
+     <h2 style="color:#fff;margin:0;font-size:18px">✈️ Safarnaama CRM</h2>
+    </div>
+    <div style="background:#f8fafc;padding:28px;border-radius:0 0 12px 12px;border:1px solid #e2e8f0">
+     <p style="color:#374151;font-size:15px">Hi <strong>${row.name || row.email}</strong>,</p>
+     <p style="color:#374151;font-size:14px">Your Safarnaama CRM account has been created. Use these details to sign in:</p>
+     <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:16px 20px;margin:18px 0;font-size:13px">
+      <div style="margin-bottom:8px"><span style="color:#64748b">Email:</span> <strong style="color:#0D2030">${row.email}</strong></div>
+      <div><span style="color:#64748b">Temporary Password:</span></div>
+      <div style="background:#f1f5f9;border:2px dashed #0D2030;border-radius:8px;padding:14px;text-align:center;margin-top:8px">
+       <span style="font-size:26px;font-weight:800;letter-spacing:4px;color:#0D2030;font-family:monospace">${tempPass}</span>
+      </div>
+     </div>
+     <p style="color:#374151;font-size:14px"><a href="${loginUrl}" style="background:#0D2030;color:#fff;padding:10px 24px;border-radius:7px;text-decoration:none;font-weight:700">Sign In to CRM →</a></p>
+     <p style="color:#64748b;font-size:13px;margin-top:16px">You will be asked to set a new permanent password after your first login.</p>
+    </div>
+   </div>`;
+  await sendCrmEmail(row.email, "Welcome to Safarnaama CRM — Your Account Details", html)
+   .catch(e => console.warn("[POST /api/users] welcome email failed:", e.message));
+ }
+
+ const { password_hash, password_salt, temp_password_hash, temp_password_salt, ...safeUser } = data;
+ res.status(201).json(safeUser);
 });
 app.patch("/api/users/:id", async (req, res) => {
  const { data, error } = await db.from("crm_users").update({ ...req.body, updated_at: new Date() }).eq("id", req.params.id).eq("tenant_id", req.tenantId).select().single();
