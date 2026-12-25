@@ -567,6 +567,7 @@ const ALL_PERMS = PERMISSIONS.map(p => p.id);
 const SEED_ROLES = [
  { id:"R001", name:"Admin", description:"Full access to all modules", permissions: ALL_PERMS, created_at: today() },
  { id:"R002", name:"User", description:"Can work on assigned leads and tasks", permissions: ["leads","tasks","quotes","chat"], created_at: today() },
+ { id:"R003", name:"Vendor", description:"Vendor portal — can upload packages and view requirements", permissions: ["vendor_room"], created_at: today() },
 ];
 const SEED_USERS = [
  { id:"U001", name:"Admin User", email:"enquiry@SafarnaamaHolidays.com", role:"Admin", status:"Active", created_at: today() },
@@ -1488,6 +1489,7 @@ const [mediaData, , refreshMedia]       = useRefData(K("media_data"), "/api/medi
  const [toast, setToast] = useState(null);
  const [showBell, setShowBell] = useState(false);
  const [busy, setBusy] = useState(false);
+ const [viewingAsUserId, setViewingAsUserId] = useState(null);
  const [uploadStatus, setUploadStatus] = useState(null); // { label, done, count, err }
  const fileRef = useRef();
  const toast$ = (msg, err) => { setToast({ msg, err }); setTimeout(() => setToast(null), 4000); };
@@ -1496,8 +1498,10 @@ const [mediaData, , refreshMedia]       = useRefData(K("media_data"), "/api/medi
  const taxCalc = subtotal => Math.round(subtotal * ((bizSettings.tax_rate||5) / 100));
  const unread = notifs.filter(n => !n.read).length;
  const currentUser = users.find(u => u.id === currentUserId) || users[0] || { id:"", name:"", role:"User" };
- const isAdmin = ((authUser?.role || currentUser.role || "").toLowerCase() === "admin");
- const currentRole = roles.find(r => r.name === currentUser.role);
+ const realIsAdmin = ((authUser?.role || currentUser.role || "").toLowerCase() === "admin");
+ const effectiveUser = viewingAsUserId ? (users.find(u => u.id === viewingAsUserId) || currentUser) : currentUser;
+ const isAdmin = viewingAsUserId ? (effectiveUser.role||"").toLowerCase() === "admin" : realIsAdmin;
+ const currentRole = roles.find(r => r.name === effectiveUser.role);
  const userPerms = new Set(isAdmin ? ALL_PERMS : (currentRole?.permissions?.length ? currentRole.permissions : ["leads","tasks","quotes","chat"]));
  const hasPermission = perm => userPerms.has(perm);
  const closeModal = () => setModal(null);
@@ -2291,7 +2295,8 @@ Extract every detail from the itinerary. Leave as empty string only if truly not
  { id:"roles",      label:"Roles",             icon:"roles",      perm:"roles" },
  { id:"whitelabel", label:"White Label",        icon:"whitelabel", perm:"whitelabel" },
  { id:"email",      label:"Email",              icon:"email",      perm:"leads" },
- { id:"vendor_req", label:"Vendor Requests",    icon:"vendor_req", adminOnly:true },
+ { id:"vendor_req",  label:"Vendor Requests",  icon:"vendor_req", adminOnly:true },
+ { id:"vendor_room", label:"Vendor Room",       icon:"vendor",     perm:"vendors" },
  { id:"chat",       label:"AI Chat",            icon:"chat",       perm:"chat" },
  { id:"website",    label:"Website",           icon:"whitelabel", perm:"settings" },
  { id:"settings",   label:"Settings",          icon:"settings",   perm:"settings" },
@@ -2302,6 +2307,8 @@ Extract every detail from the itinerary. Leave as empty string only if truly not
 
  // Root background driven by portal brand
  const rootBg = brand.bgColor;
+ const isVendor = (authUser?.role || "").toLowerCase() === "vendor";
+ if (isVendor) return <PageVendorPortal authUser={authUser} onLogout={doLogout} toast$={toast$} />;
  return (
  <div style={{ display:"flex", height:"100vh", background: isDark ? "#0D1117" : (rootBg||"#F6F8FC"), color: isDark ? "#E2E8F0" : "#334155", fontFamily:"'DM Sans',sans-serif", overflow:"hidden" }}>
  <style>{`
@@ -2383,8 +2390,15 @@ Extract every detail from the itinerary. Leave as empty string only if truly not
  <div style={{ display:"flex", alignItems:"center", gap:10 }}>
  {/* Logged-in user badge + logout */}
  <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+  {realIsAdmin && users.filter(u=>u.status==="Active").length > 1 && (
+   <select value={viewingAsUserId||""} onChange={e=>setViewingAsUserId(e.target.value||null)}
+    style={{ fontSize:11, padding:"4px 10px", borderRadius:6, border:"1px solid", borderColor:isDark?"#334155":"#E2E8F0", background:viewingAsUserId?(isDark?"#422006":"#FEF3C7"):(isDark?"#1E293B":"#F1F5F9"), color:isDark?"#E2E8F0":"#374151", cursor:"pointer", maxWidth:160 }}>
+    <option value="">My View</option>
+    {users.filter(u=>u.status==="Active"&&u.id!==currentUserId).map(u=><option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}
+   </select>
+  )}
   <div style={{ fontSize:11, color: isDark ? "#94A3B8" : "#64748B", background: isDark ? "#1E293B" : "#F1F5F9", border: isDark ? "1px solid #334155" : "1px solid #E2E8F0", borderRadius:20, padding:"4px 12px" }}>
-   {authUser?.name || currentUser?.name} <span style={{ opacity:.6 }}>({authUser?.role || currentUser?.role})</span>
+   {viewingAsUserId ? <>👁 {effectiveUser.name}</> : (authUser?.name || currentUser?.name)} <span style={{ opacity:.6 }}>({viewingAsUserId ? effectiveUser.role : (authUser?.role || currentUser?.role)})</span>
   </div>
   <button onClick={doLogout} title="Sign out" style={{ background:"transparent", border:"1px solid", borderColor: isDark ? "#334155" : "#E2E8F0", color: isDark ? "#94A3B8" : "#64748B", borderRadius:6, padding:"4px 10px", fontSize:11, cursor:"pointer" }}>Sign out</button>
  </div>
@@ -2417,6 +2431,13 @@ Extract every detail from the itinerary. Leave as empty string only if truly not
  </div>
  </div>
  </div>
+ {/* Impersonation banner */}
+ {viewingAsUserId && (
+  <div style={{ background:"#FEF3C7", borderBottom:"2px solid #F59E0B", padding:"6px 22px", fontSize:12, display:"flex", justifyContent:"space-between", alignItems:"center", flexShrink:0 }}>
+   <span>👁 Viewing CRM as <strong>{effectiveUser.name}</strong> ({effectiveUser.role}) — changes you make will apply to this portal's data</span>
+   <button onClick={()=>setViewingAsUserId(null)} style={{ background:"#F59E0B", border:"none", borderRadius:5, color:"#fff", fontSize:11, fontWeight:600, cursor:"pointer", padding:"3px 10px" }}>Exit View</button>
+  </div>
+ )}
  {/* PAGE */}
  <div style={{ flex:1, overflow:"auto", padding:22, background: isDark ? "#0D1117" : undefined }}>
  {page==="dashboard" && <PageDashboard leads={leads} quotes={quotes} invoices={invoices} vendors={vendors} tasks={tasks} itineraries={itineraries} setPage={setPage} bizSettings={bizSettings}/>}
@@ -2453,6 +2474,7 @@ Extract every detail from the itinerary. Leave as empty string only if truly not
  {page==="whitelabel" && <PageWhiteLabel whiteLabels={whiteLabels} setWhiteLabels={setWhiteLabels} isAdmin={isAdmin} toast$={toast$}/>}
  {page==="email" && <PageEmail leads={leads} toast$={toast$}/>}
  {page==="vendor_req" && isAdmin && <PageVendorRequests leads={leads} vendors={vendors} toast$={toast$}/>}
+ {page==="vendor_room" && <PageVendorRoom currentUser={effectiveUser} isAdmin={isAdmin} toast$={toast$}/>}
  {page==="chat" && <PageChat leads={leads} setLeads={setLeads} quotes={quotes} setQuotes={setQuotes} invoices={invoices} addNotif={addNotif} toast$={toast$} setPage={setPage} onInvoice={doInvoice}/>}
  {page==="website" && <PageWebsite leads={leads} users={users} toast$={toast$} activePortal={activePortal} brand={brand}/>}
  {page==="settings" && <PageSettings markup={markup} setMarkup={setMarkup} bizSettings={bizSettings} setBizSettings={setBizSettings} toast$={toast$} themeMode={themeMode} setThemeMode={setThemeMode} companyProfile={companyProfile} setCompanyProfile={setCompanyProfile}/>}
@@ -13902,6 +13924,342 @@ function TripsPanel({ customers, leads, users, inp, toast$ }) {
      </div>
     );
    })}
+  </div>
+ );
+}
+
+// ─── VENDOR PORTAL VIEW (shown when logged-in user has role "Vendor") ──────────
+function PageVendorPortal({ authUser, onLogout, toast$ }) {
+ const [tab, setTab] = useState("packages");
+ const [packages, setPackages] = useState([]);
+ const [requirements, setRequirements] = useState([]);
+ const [loading, setLoading] = useState(false);
+ const [showForm, setShowForm] = useState(false);
+ const [form, setForm] = useState({ title:"", type:"Package", destination:"", description:"", price_from:"", duration:"", highlights:"" });
+ const [respondTo, setRespondTo] = useState(null);
+ const [respondForm, setRespondForm] = useState({ message:"", price_offered:"" });
+
+ const load = async () => {
+  setLoading(true);
+  try {
+   const [pkgRes, reqRes] = await Promise.all([
+    API("GET", "/api/vendor-room/packages"),
+    API("GET", "/api/vendor-room/requirements"),
+   ]);
+   setPackages((pkgRes||[]).filter(p => p.vendor_id === authUser?.id));
+   setRequirements(reqRes||[]);
+  } catch {}
+  setLoading(false);
+ };
+ useEffect(() => { load(); }, []);
+
+ const savePackage = async () => {
+  if (!form.title.trim() || !form.destination.trim()) return toast$("Title and destination are required", true);
+  try {
+   const payload = { ...form, highlights: form.highlights ? form.highlights.split("\n").filter(Boolean) : [] };
+   await API("POST", "/api/vendor-room/packages", payload);
+   toast$("Package uploaded!");
+   setShowForm(false);
+   setForm({ title:"", type:"Package", destination:"", description:"", price_from:"", duration:"", highlights:"" });
+   load();
+  } catch(e) { toast$(e.message, true); }
+ };
+
+ const submitResponse = async () => {
+  if (!respondForm.message.trim()) return toast$("Message is required", true);
+  try {
+   await API("POST", `/api/vendor-room/requirements/${respondTo.id}/respond`, respondForm);
+   toast$("Response submitted!");
+   setRespondTo(null);
+   setRespondForm({ message:"", price_offered:"" });
+   load();
+  } catch(e) { toast$(e.message, true); }
+ };
+
+ const PKG_TYPES = ["Package","Tour","Hotel","Transport","Activity","Visa","Insurance"];
+ const s = { inp:{ width:"100%", border:"1px solid #D5E1EE", borderRadius:8, padding:"9px 12px", fontSize:13, outline:"none", boxSizing:"border-box", fontFamily:"inherit", background:"#F8FAFC" }, lbl:{ display:"block", fontSize:11, fontWeight:700, color:"#64748B", textTransform:"uppercase", letterSpacing:1, marginBottom:4 } };
+
+ return (
+  <div style={{ display:"flex", height:"100vh", flexDirection:"column", fontFamily:"'DM Sans',sans-serif", background:"#F6F8FC" }}>
+   <div style={{ background:"#0D2030", padding:"12px 24px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+    <div>
+     <span style={{ color:"#fff", fontWeight:700, fontSize:17 }}>✈ Safarnaama CRM</span>
+     <span style={{ color:"#94A3B8", fontSize:12, marginLeft:12 }}>Vendor Portal</span>
+    </div>
+    <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+     <span style={{ color:"#94A3B8", fontSize:12 }}>{authUser?.name}</span>
+     <button onClick={onLogout} style={{ background:"rgba(255,255,255,.1)", border:"1px solid rgba(255,255,255,.2)", color:"#fff", borderRadius:6, padding:"5px 12px", fontSize:12, cursor:"pointer" }}>Sign Out</button>
+    </div>
+   </div>
+   <div style={{ background:"#fff", borderBottom:"1px solid #E6ECF5", display:"flex", gap:0, padding:"0 24px" }}>
+    {[["packages","📦 My Packages"],["requirements","📋 Client Requirements"]].map(([id,label])=>(
+     <button key={id} onClick={()=>setTab(id)}
+      style={{ padding:"12px 20px", border:"none", background:"none", cursor:"pointer", fontSize:13, fontWeight:600, color:tab===id?"#0D2030":"#64748B", borderBottom:tab===id?"3px solid #0D2030":"3px solid transparent" }}>
+      {label}
+     </button>
+    ))}
+   </div>
+   <div style={{ flex:1, overflowY:"auto", padding:24 }}>
+    {loading && <div style={{ textAlign:"center", color:"#94A3B8", padding:40 }}>Loading…</div>}
+    {tab==="packages" && !loading && (
+     <div>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
+       <span style={{ fontWeight:700, fontSize:15, color:"#0F172A" }}>My Packages & Deals ({packages.length})</span>
+       <button onClick={()=>setShowForm(!showForm)} style={{ background:"#0D2030", color:"#fff", border:"none", borderRadius:8, padding:"8px 16px", fontSize:13, fontWeight:600, cursor:"pointer" }}>+ Upload New</button>
+      </div>
+      {showForm && (
+       <div style={{ background:"#fff", border:"1px solid #D5E1EE", borderRadius:12, padding:20, marginBottom:20 }}>
+        <div style={{ fontWeight:700, fontSize:14, color:"#0F172A", marginBottom:14 }}>Upload Package / Deal</div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:12, marginBottom:12 }}>
+         <div><label style={s.lbl}>Title *</label><input style={s.inp} value={form.title} onChange={e=>setForm(p=>({...p,title:e.target.value}))} placeholder="e.g. Goa Beach Package"/></div>
+         <div><label style={s.lbl}>Type</label>
+          <select style={s.inp} value={form.type} onChange={e=>setForm(p=>({...p,type:e.target.value}))}>
+           {PKG_TYPES.map(t=><option key={t}>{t}</option>)}
+          </select>
+         </div>
+         <div><label style={s.lbl}>Destination *</label><input style={s.inp} value={form.destination} onChange={e=>setForm(p=>({...p,destination:e.target.value}))} placeholder="e.g. Goa, India"/></div>
+         <div><label style={s.lbl}>Price From (₹)</label><input type="number" style={s.inp} value={form.price_from} onChange={e=>setForm(p=>({...p,price_from:e.target.value}))} placeholder="e.g. 15000"/></div>
+         <div><label style={s.lbl}>Duration</label><input style={s.inp} value={form.duration} onChange={e=>setForm(p=>({...p,duration:e.target.value}))} placeholder="e.g. 3 Nights / 4 Days"/></div>
+        </div>
+        <div style={{ marginBottom:12 }}><label style={s.lbl}>Description</label><textarea style={{...s.inp,height:70,resize:"vertical"}} value={form.description} onChange={e=>setForm(p=>({...p,description:e.target.value}))} placeholder="Describe the package, inclusions, exclusions…"/></div>
+        <div style={{ marginBottom:14 }}><label style={s.lbl}>Highlights (one per line)</label><textarea style={{...s.inp,height:60,resize:"vertical"}} value={form.highlights} onChange={e=>setForm(p=>({...p,highlights:e.target.value}))} placeholder={"Buffet breakfast\nAirport transfers\nSightseeing"}/></div>
+        <div style={{ display:"flex", gap:10 }}>
+         <button onClick={savePackage} style={{ background:"#0D2030", color:"#fff", border:"none", borderRadius:8, padding:"9px 20px", fontSize:13, fontWeight:600, cursor:"pointer" }}>Upload Package</button>
+         <button onClick={()=>setShowForm(false)} style={{ background:"#F1F5F9", color:"#64748B", border:"none", borderRadius:8, padding:"9px 20px", fontSize:13, cursor:"pointer" }}>Cancel</button>
+        </div>
+       </div>
+      )}
+      {packages.length===0 && !showForm && <div style={{ textAlign:"center", color:"#94A3B8", padding:40, fontSize:14 }}>No packages uploaded yet. Click "Upload New" to add your first package.</div>}
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))", gap:14 }}>
+       {packages.map(pkg=>(
+        <div key={pkg.id} style={{ background:"#fff", border:"1px solid #E6ECF5", borderRadius:12, padding:16 }}>
+         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:6 }}>
+          <span style={{ fontWeight:700, fontSize:14, color:"#0F172A" }}>{pkg.title}</span>
+          <span style={{ fontSize:10, background:"#EFF6FF", color:"#1D4ED8", padding:"2px 7px", borderRadius:10, fontWeight:600 }}>{pkg.type}</span>
+         </div>
+         <div style={{ fontSize:12, color:"#64748B", marginBottom:4 }}>📍 {pkg.destination}</div>
+         {pkg.duration && <div style={{ fontSize:12, color:"#64748B", marginBottom:4 }}>⏱ {pkg.duration}</div>}
+         {pkg.price_from && <div style={{ fontSize:13, fontWeight:700, color:"#0D9488", marginBottom:6 }}>From ₹{Number(pkg.price_from).toLocaleString()}</div>}
+         {pkg.description && <div style={{ fontSize:12, color:"#475569", lineHeight:1.5 }}>{pkg.description.slice(0,100)}{pkg.description.length>100?"…":""}</div>}
+        </div>
+       ))}
+      </div>
+     </div>
+    )}
+    {tab==="requirements" && !loading && (
+     <div>
+      <div style={{ fontWeight:700, fontSize:15, color:"#0F172A", marginBottom:16 }}>Client Requirements ({requirements.filter(r=>r.status==="open").length} open)</div>
+      {requirements.length===0 && <div style={{ textAlign:"center", color:"#94A3B8", padding:40 }}>No requirements posted yet.</div>}
+      {requirements.map(req=>(
+       <div key={req.id} style={{ background:"#fff", border:"1px solid #E6ECF5", borderRadius:12, padding:16, marginBottom:12 }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:8 }}>
+         <div>
+          <span style={{ fontWeight:700, fontSize:14, color:"#0F172A" }}>{req.title || req.description?.slice(0,60)}</span>
+          <span style={{ fontSize:11, background:req.status==="open"?"#D1FAE5":"#F1F5F9", color:req.status==="open"?"#059669":"#64748B", padding:"2px 8px", borderRadius:10, fontWeight:600, marginLeft:8 }}>{req.status}</span>
+         </div>
+         <button onClick={()=>{setRespondTo(req); setRespondForm({message:"",price_offered:""});}}
+          style={{ background:"#0D2030", color:"#fff", border:"none", borderRadius:7, padding:"6px 14px", fontSize:12, fontWeight:600, cursor:"pointer" }}>
+          Respond
+         </button>
+        </div>
+        <div style={{ fontSize:12, color:"#64748B", display:"flex", gap:16, flexWrap:"wrap" }}>
+         {req.destination && <span>📍 {req.destination}</span>}
+         {req.travel_dates && <span>📅 {req.travel_dates}</span>}
+         {req.pax && <span>👥 {req.pax} pax</span>}
+         {req.budget_max && <span>💰 Budget up to ₹{Number(req.budget_max).toLocaleString()}</span>}
+        </div>
+        {req.description && <div style={{ fontSize:12, color:"#475569", marginTop:8, lineHeight:1.5 }}>{req.description}</div>}
+        <div style={{ fontSize:11, color:"#94A3B8", marginTop:8 }}>{req.response_count||0} vendor responses · Posted {req.posted_by_name||"Agent"} · {req.created_at?.slice(0,10)}</div>
+       </div>
+      ))}
+     </div>
+    )}
+   </div>
+   {respondTo && (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,.5)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center" }}>
+     <div style={{ background:"#fff", borderRadius:16, padding:24, width:480, maxWidth:"95vw" }}>
+      <div style={{ fontWeight:700, fontSize:16, color:"#0F172A", marginBottom:4 }}>Respond to Requirement</div>
+      <div style={{ fontSize:12, color:"#64748B", marginBottom:16 }}>{respondTo.title || respondTo.description?.slice(0,80)}</div>
+      <div style={{ marginBottom:12 }}><label style={s.lbl}>Your Message *</label><textarea style={{...s.inp,height:90,resize:"vertical"}} value={respondForm.message} onChange={e=>setRespondForm(p=>({...p,message:e.target.value}))} placeholder="Describe your offer, inclusions, what makes it unique…"/></div>
+      <div style={{ marginBottom:16 }}><label style={s.lbl}>Price Offered (₹, optional)</label><input type="number" style={s.inp} value={respondForm.price_offered} onChange={e=>setRespondForm(p=>({...p,price_offered:e.target.value}))} placeholder="e.g. 45000"/></div>
+      <div style={{ display:"flex", gap:10 }}>
+       <button onClick={submitResponse} style={{ background:"#0D2030", color:"#fff", border:"none", borderRadius:8, padding:"9px 20px", fontSize:13, fontWeight:600, cursor:"pointer" }}>Submit Response</button>
+       <button onClick={()=>setRespondTo(null)} style={{ background:"#F1F5F9", color:"#64748B", border:"none", borderRadius:8, padding:"9px 20px", fontSize:13, cursor:"pointer" }}>Cancel</button>
+      </div>
+     </div>
+    </div>
+   )}
+  </div>
+ );
+}
+
+// ─── PAGE: VENDOR ROOM (for agents/admins to browse) ──────────────────────────
+function PageVendorRoom({ currentUser, isAdmin, toast$ }) {
+ const [tab, setTab] = useState("packages");
+ const [packages, setPackages] = useState([]);
+ const [requirements, setRequirements] = useState([]);
+ const [responses, setResponses] = useState({});
+ const [loading, setLoading] = useState(false);
+ const [filterType, setFilterType] = useState("All");
+ const [filterDest, setFilterDest] = useState("");
+ const [showReqForm, setShowReqForm] = useState(false);
+ const [reqForm, setReqForm] = useState({ title:"", destination:"", travel_dates:"", pax:1, budget_max:"", description:"", contact_email:"", posted_by_name:"" });
+ const [expandedReq, setExpandedReq] = useState(null);
+
+ const load = async () => {
+  setLoading(true);
+  try {
+   const [pkgRes, reqRes] = await Promise.all([
+    API("GET", "/api/vendor-room/packages"),
+    API("GET", "/api/vendor-room/requirements"),
+   ]);
+   setPackages(pkgRes||[]);
+   setRequirements(reqRes||[]);
+  } catch {}
+  setLoading(false);
+ };
+ useEffect(() => { load(); }, []);
+
+ const loadResponses = async (reqId) => {
+  if (responses[reqId]) { setExpandedReq(reqId===expandedReq?null:reqId); return; }
+  try {
+   const data = await API("GET", `/api/vendor-room/requirements/${reqId}/responses`);
+   setResponses(p => ({ ...p, [reqId]: data||[] }));
+   setExpandedReq(reqId);
+  } catch {}
+ };
+
+ const submitReq = async () => {
+  if (!reqForm.description.trim()) return toast$("Description is required", true);
+  try {
+   await API("POST", "/api/vendor-room/requirements", { ...reqForm, posted_by_name: reqForm.posted_by_name || currentUser?.name });
+   toast$("Requirement posted! Vendors will be notified.");
+   setShowReqForm(false);
+   setReqForm({ title:"", destination:"", travel_dates:"", pax:1, budget_max:"", description:"", contact_email:"", posted_by_name:"" });
+   load();
+  } catch(e) { toast$(e.message, true); }
+ };
+
+ const PKG_TYPES = ["All","Package","Tour","Hotel","Transport","Activity","Visa","Insurance"];
+ const filtered = packages.filter(p =>
+  (filterType==="All" || p.type===filterType) &&
+  (!filterDest || (p.destination||"").toLowerCase().includes(filterDest.toLowerCase()))
+ );
+ const s = { inp:{ width:"100%", border:"1px solid #D5E1EE", borderRadius:8, padding:"9px 12px", fontSize:13, outline:"none", boxSizing:"border-box", fontFamily:"inherit", background:"#F8FAFC" }, lbl:{ display:"block", fontSize:11, fontWeight:700, color:"#64748B", textTransform:"uppercase", letterSpacing:1, marginBottom:4 } };
+
+ return (
+  <div>
+   <div style={{ display:"flex", gap:0, borderBottom:"1px solid #E6ECF5", marginBottom:20 }}>
+    {[["packages","📦 Vendor Packages"],["requirements","📋 Requirements Board"]].map(([id,label])=>(
+     <button key={id} onClick={()=>setTab(id)}
+      style={{ padding:"10px 18px", border:"none", background:"none", cursor:"pointer", fontSize:13, fontWeight:600, color:tab===id?"#0D2030":"#64748B", borderBottom:tab===id?"3px solid #0D2030":"3px solid transparent" }}>
+      {label}
+     </button>
+    ))}
+   </div>
+   {loading && <div style={{ textAlign:"center", color:"#94A3B8", padding:40 }}>Loading…</div>}
+   {tab==="packages" && !loading && (
+    <div>
+     <div style={{ display:"flex", gap:10, marginBottom:16, flexWrap:"wrap" }}>
+      <select value={filterType} onChange={e=>setFilterType(e.target.value)}
+       style={{ padding:"7px 12px", border:"1px solid #D5E1EE", borderRadius:8, fontSize:13, background:"#fff", cursor:"pointer" }}>
+       {PKG_TYPES.map(t=><option key={t}>{t}</option>)}
+      </select>
+      <input value={filterDest} onChange={e=>setFilterDest(e.target.value)} placeholder="Filter by destination…"
+       style={{ padding:"7px 12px", border:"1px solid #D5E1EE", borderRadius:8, fontSize:13, background:"#fff", outline:"none", width:200 }}/>
+      <span style={{ marginLeft:"auto", fontSize:13, color:"#64748B", padding:"7px 0" }}>{filtered.length} packages from {[...new Set(packages.map(p=>p.vendor_id))].length} vendors</span>
+     </div>
+     {filtered.length===0 && <div style={{ textAlign:"center", color:"#94A3B8", padding:60, fontSize:14 }}>No packages yet. Onboard vendors and ask them to upload their packages.</div>}
+     <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))", gap:14 }}>
+      {filtered.map(pkg=>(
+       <div key={pkg.id} style={{ background:"#fff", border:"1px solid #E6ECF5", borderRadius:12, padding:16, display:"flex", flexDirection:"column" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:6 }}>
+         <span style={{ fontWeight:700, fontSize:14, color:"#0F172A", flex:1 }}>{pkg.title}</span>
+         <span style={{ fontSize:10, background:"#EFF6FF", color:"#1D4ED8", padding:"2px 7px", borderRadius:10, fontWeight:600, marginLeft:6, whiteSpace:"nowrap" }}>{pkg.type}</span>
+        </div>
+        <div style={{ fontSize:12, color:"#64748B", marginBottom:3 }}>📍 {pkg.destination}</div>
+        {pkg.duration && <div style={{ fontSize:12, color:"#64748B", marginBottom:3 }}>⏱ {pkg.duration}</div>}
+        {pkg.price_from && <div style={{ fontSize:14, fontWeight:700, color:"#0D9488", marginBottom:8 }}>From ₹{Number(pkg.price_from).toLocaleString()}</div>}
+        {pkg.description && <div style={{ fontSize:12, color:"#475569", lineHeight:1.5, flex:1 }}>{pkg.description.slice(0,120)}{pkg.description.length>120?"…":""}</div>}
+        {pkg.highlights?.length>0 && (
+         <div style={{ marginTop:8 }}>
+          {pkg.highlights.slice(0,3).map((h,i)=><div key={i} style={{ fontSize:11, color:"#059669", marginTop:2 }}>✓ {h}</div>)}
+         </div>
+        )}
+        <div style={{ marginTop:10, paddingTop:10, borderTop:"1px solid #F1F5F9", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+         <span style={{ fontSize:11, color:"#94A3B8" }}>by {pkg.vendor_name}</span>
+         {pkg.vendor_email && <a href={`mailto:${pkg.vendor_email}?subject=Enquiry: ${pkg.title}`} style={{ fontSize:11, color:"#1A6B8A", fontWeight:600, textDecoration:"none" }}>Contact →</a>}
+        </div>
+       </div>
+      ))}
+     </div>
+    </div>
+   )}
+   {tab==="requirements" && !loading && (
+    <div>
+     <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
+      <span style={{ fontWeight:700, fontSize:15, color:"#0F172A" }}>Requirements Board ({requirements.filter(r=>r.status==="open").length} open)</span>
+      <button onClick={()=>setShowReqForm(!showReqForm)}
+       style={{ background:"#0D2030", color:"#fff", border:"none", borderRadius:8, padding:"8px 16px", fontSize:13, fontWeight:600, cursor:"pointer" }}>
+       + Post Requirement
+      </button>
+     </div>
+     {showReqForm && (
+      <div style={{ background:"#fff", border:"1px solid #D5E1EE", borderRadius:12, padding:20, marginBottom:20 }}>
+       <div style={{ fontWeight:700, fontSize:14, color:"#0F172A", marginBottom:14 }}>Post a Client Requirement</div>
+       <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:12, marginBottom:12 }}>
+        <div><label style={s.lbl}>Title / Trip Name</label><input style={s.inp} value={reqForm.title} onChange={e=>setReqForm(p=>({...p,title:e.target.value}))} placeholder="e.g. Family trip to Manali"/></div>
+        <div><label style={s.lbl}>Destination</label><input style={s.inp} value={reqForm.destination} onChange={e=>setReqForm(p=>({...p,destination:e.target.value}))} placeholder="e.g. Manali"/></div>
+        <div><label style={s.lbl}>Travel Dates</label><input style={s.inp} value={reqForm.travel_dates} onChange={e=>setReqForm(p=>({...p,travel_dates:e.target.value}))} placeholder="e.g. Dec 25 – Jan 1"/></div>
+        <div><label style={s.lbl}>Pax</label><input type="number" style={s.inp} value={reqForm.pax} onChange={e=>setReqForm(p=>({...p,pax:Number(e.target.value)}))}/></div>
+        <div><label style={s.lbl}>Max Budget (₹)</label><input type="number" style={s.inp} value={reqForm.budget_max} onChange={e=>setReqForm(p=>({...p,budget_max:e.target.value}))} placeholder="e.g. 100000"/></div>
+        <div><label style={s.lbl}>Notify Email</label><input type="email" style={s.inp} value={reqForm.contact_email} onChange={e=>setReqForm(p=>({...p,contact_email:e.target.value}))} placeholder="client@email.com (for email alerts)"/></div>
+       </div>
+       <div style={{ marginBottom:14 }}><label style={s.lbl}>Requirement Details *</label><textarea style={{...s.inp,height:80,resize:"vertical"}} value={reqForm.description} onChange={e=>setReqForm(p=>({...p,description:e.target.value}))} placeholder="Describe what the client needs: accommodation preferences, meal plan, activities, special requests…"/></div>
+       <div style={{ display:"flex", gap:10 }}>
+        <button onClick={submitReq} style={{ background:"#0D2030", color:"#fff", border:"none", borderRadius:8, padding:"9px 20px", fontSize:13, fontWeight:600, cursor:"pointer" }}>Post Requirement</button>
+        <button onClick={()=>setShowReqForm(false)} style={{ background:"#F1F5F9", color:"#64748B", border:"none", borderRadius:8, padding:"9px 20px", fontSize:13, cursor:"pointer" }}>Cancel</button>
+       </div>
+      </div>
+     )}
+     {requirements.length===0 && <div style={{ textAlign:"center", color:"#94A3B8", padding:60, fontSize:14 }}>No requirements posted yet.</div>}
+     {requirements.map(req=>(
+      <div key={req.id} style={{ background:"#fff", border:"1px solid #E6ECF5", borderRadius:12, padding:16, marginBottom:12 }}>
+       <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:8 }}>
+        <div style={{ flex:1 }}>
+         <span style={{ fontWeight:700, fontSize:14, color:"#0F172A" }}>{req.title || req.description?.slice(0,60)}</span>
+         <span style={{ fontSize:11, background:req.status==="open"?"#D1FAE5":"#F1F5F9", color:req.status==="open"?"#059669":"#64748B", padding:"2px 8px", borderRadius:10, fontWeight:600, marginLeft:8 }}>{req.status}</span>
+        </div>
+        <button onClick={()=>loadResponses(req.id)}
+         style={{ background:"#EFF6FF", color:"#1D4ED8", border:"1px solid #BFDBFE", borderRadius:7, padding:"5px 12px", fontSize:12, fontWeight:600, cursor:"pointer" }}>
+         {req.response_count||0} Responses {expandedReq===req.id?"▲":"▼"}
+        </button>
+       </div>
+       <div style={{ fontSize:12, color:"#64748B", display:"flex", gap:16, flexWrap:"wrap" }}>
+        {req.destination && <span>📍 {req.destination}</span>}
+        {req.travel_dates && <span>📅 {req.travel_dates}</span>}
+        {req.pax && <span>👥 {req.pax} pax</span>}
+        {req.budget_max && <span>💰 Up to ₹{Number(req.budget_max).toLocaleString()}</span>}
+       </div>
+       {req.description && <div style={{ fontSize:12, color:"#475569", marginTop:8, lineHeight:1.5 }}>{req.description}</div>}
+       <div style={{ fontSize:11, color:"#94A3B8", marginTop:6 }}>Posted by {req.posted_by_name||"Agent"} · {req.created_at?.slice(0,10)}</div>
+       {expandedReq===req.id && (
+        <div style={{ marginTop:12, paddingTop:12, borderTop:"1px solid #F1F5F9" }}>
+         {(responses[req.id]||[]).length===0 && <div style={{ color:"#94A3B8", fontSize:12 }}>No responses yet.</div>}
+         {(responses[req.id]||[]).map(r=>(
+          <div key={r.id} style={{ background:"#F8FAFC", border:"1px solid #E6ECF5", borderRadius:8, padding:12, marginBottom:8 }}>
+           <div style={{ fontWeight:600, fontSize:13, color:"#0D2030", marginBottom:4 }}>{r.vendor_name}</div>
+           <div style={{ fontSize:13, color:"#374151", lineHeight:1.5 }}>{r.message}</div>
+           {r.price_offered && <div style={{ fontSize:13, fontWeight:700, color:"#0D9488", marginTop:4 }}>Offered: ₹{Number(r.price_offered).toLocaleString()}</div>}
+           <div style={{ fontSize:11, color:"#94A3B8", marginTop:4 }}>{r.created_at?.slice(0,10)}</div>
+          </div>
+         ))}
+        </div>
+       )}
+      </div>
+     ))}
+    </div>
+   )}
   </div>
  );
 }

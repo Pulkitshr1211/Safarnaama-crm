@@ -914,8 +914,9 @@ app.get("/api/portals", async (req, res) => {
 app.post("/api/portals", async (req, res) => {
   try {
     const { id, crm_domain, created_at, updated_at, ...rest } = req.body;
+    const portalId = id || `WL${Date.now()}`;
     const record = {
-      id: id || `WL${Date.now()}`,
+      id: portalId,
       tenant_id: req.tenantId,
       crm_domain: crm_domain || null,
       config: { ...rest, crm_domain: crm_domain || null },
@@ -924,6 +925,46 @@ app.post("/api/portals", async (req, res) => {
     };
     const { data, error } = await db.from("portals").upsert(record, { onConflict: "id" }).select().single();
     if (error) throw error;
+
+    // Auto-create admin credentials for new white label portals
+    const adminEmail = (rest.admin_email || "").trim().toLowerCase();
+    if (adminEmail && !id) {
+      const adminName = rest.admin_name || rest.company_name || adminEmail.split("@")[0];
+      const tempPass = generateTempPassword();
+      const salt = generateSalt();
+      const adminId = genId("U");
+      await db.from("crm_users").upsert({
+        id: adminId, name: adminName, email: adminEmail, role: "Admin", status: "Active",
+        password_hash: "PENDING_FIRST_LOGIN", password_salt: "",
+        temp_password_hash: hashPassword(tempPass, salt), temp_password_salt: salt,
+        tenant_id: portalId,
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      }, { onConflict: "id" }).catch(e => console.warn("[POST /api/portals] user upsert:", e.message));
+
+      const loginUrl = crm_domain ? `https://${crm_domain}` : `${process.env.CRM_URL || "https://safarnaama-crm-production.up.railway.app"}`;
+      const companyName = rest.company_name || "Your Portal";
+      const html = `<div style="font-family:sans-serif;max-width:480px;margin:0 auto">
+        <div style="background:#0D2030;padding:24px;border-radius:12px 12px 0 0;text-align:center">
+          <h2 style="color:#fff;margin:0;font-size:18px">✈️ ${companyName} CRM</h2>
+        </div>
+        <div style="background:#f8fafc;padding:28px;border-radius:0 0 12px 12px;border:1px solid #e2e8f0">
+          <p style="color:#374151;font-size:15px">Hi <strong>${adminName}</strong>,</p>
+          <p style="color:#374151;font-size:14px">Your admin account for <strong>${companyName}</strong> CRM has been created.</p>
+          <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:16px 20px;margin:18px 0;font-size:13px">
+            <div style="margin-bottom:8px"><span style="color:#64748b">Email:</span> <strong style="color:#0D2030">${adminEmail}</strong></div>
+            <div><span style="color:#64748b">Temporary Password:</span></div>
+            <div style="background:#f1f5f9;border:2px dashed #0D2030;border-radius:8px;padding:14px;text-align:center;margin-top:8px">
+              <span style="font-size:26px;font-weight:800;letter-spacing:4px;color:#0D2030;font-family:monospace">${tempPass}</span>
+            </div>
+          </div>
+          <p style="color:#374151;font-size:14px"><a href="${loginUrl}" style="background:#0D2030;color:#fff;padding:10px 24px;border-radius:7px;text-decoration:none;font-weight:700">Sign In to CRM →</a></p>
+          <p style="color:#64748b;font-size:13px;margin-top:16px">You will be asked to set a new permanent password after your first login.</p>
+        </div>
+      </div>`;
+      await sendCrmEmail(adminEmail, `Welcome to ${companyName} CRM — Your Admin Account`, html)
+        .catch(e => console.warn("[POST /api/portals] welcome email failed:", e.message));
+    }
+
     res.json({ id: data.id, crm_domain: data.crm_domain, ...data.config });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -939,6 +980,106 @@ app.patch("/api/portals/:id", async (req, res) => {
     if (error) throw error;
     res.json({ id: data.id, crm_domain: data.crm_domain, ...data.config });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VENDOR ROOM — packages, requirements, responses
+// Storage: app_settings keys vendor_pkgs_<tenantId>, vendor_reqs_<tenantId>
+// ─────────────────────────────────────────────────────────────────────────────
+async function vrGet(key) {
+  const { data } = await db.from("app_settings").select("value").eq("key", key).limit(1).catch(() => ({ data: null }));
+  return data?.[0]?.value || [];
+}
+async function vrSet(key, value) {
+  await db.from("app_settings").upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: "key" });
+}
+
+app.get("/api/vendor-room/packages", async (req, res) => {
+  const pkgs = await vrGet(`vendor_pkgs_${req.tenantId}`);
+  res.json(pkgs);
+});
+
+app.post("/api/vendor-room/packages", async (req, res) => {
+  const key = `vendor_pkgs_${req.tenantId}`;
+  const pkgs = await vrGet(key);
+  const { data: vendor } = await db.from("crm_users").select("name,email").eq("id", req.userId).single().catch(() => ({ data: null }));
+  const pkg = {
+    id: genId("PKG"), vendor_id: req.userId,
+    vendor_name: vendor?.name || "Vendor", vendor_email: vendor?.email || "",
+    ...req.body,
+    status: "active", created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  };
+  pkgs.unshift(pkg);
+  await vrSet(key, pkgs);
+  res.status(201).json(pkg);
+});
+
+app.patch("/api/vendor-room/packages/:id", async (req, res) => {
+  const key = `vendor_pkgs_${req.tenantId}`;
+  const pkgs = await vrGet(key);
+  const idx = pkgs.findIndex(p => p.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: "Package not found" });
+  pkgs[idx] = { ...pkgs[idx], ...req.body, updated_at: new Date().toISOString() };
+  await vrSet(key, pkgs);
+  res.json(pkgs[idx]);
+});
+
+app.delete("/api/vendor-room/packages/:id", async (req, res) => {
+  const key = `vendor_pkgs_${req.tenantId}`;
+  const pkgs = await vrGet(key);
+  await vrSet(key, pkgs.filter(p => p.id !== req.params.id));
+  res.json({ ok: true });
+});
+
+app.get("/api/vendor-room/requirements", async (req, res) => {
+  const reqs = await vrGet(`vendor_reqs_${req.tenantId}`);
+  res.json(reqs);
+});
+
+app.post("/api/vendor-room/requirements", async (req, res) => {
+  const key = `vendor_reqs_${req.tenantId}`;
+  const reqs = await vrGet(key);
+  const req_ = {
+    id: genId("REQ"), tenant_id: req.tenantId,
+    posted_by: req.userId, ...req.body,
+    response_count: 0, status: "open",
+    created_at: new Date().toISOString(),
+  };
+  reqs.unshift(req_);
+  await vrSet(key, reqs);
+  res.status(201).json(req_);
+});
+
+app.post("/api/vendor-room/requirements/:id/respond", async (req, res) => {
+  try {
+    const key = `vendor_reqs_${req.tenantId}`;
+    const reqs = await vrGet(key);
+    const idx = reqs.findIndex(r => r.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ error: "Requirement not found" });
+    const rKey = `vendor_resp_${req.params.id}`;
+    const responses = await vrGet(rKey);
+    const { data: vendor } = await db.from("crm_users").select("name,email").eq("id", req.userId).single().catch(() => ({ data: null }));
+    const response = {
+      id: genId("RSP"), requirement_id: req.params.id,
+      vendor_id: req.userId, vendor_name: vendor?.name || "Vendor",
+      ...req.body, created_at: new Date().toISOString(),
+    };
+    responses.push(response);
+    await vrSet(rKey, responses);
+    reqs[idx] = { ...reqs[idx], response_count: (reqs[idx].response_count || 0) + 1 };
+    await vrSet(key, reqs);
+    const requirement = reqs[idx];
+    if (requirement.contact_email) {
+      const html = `<div style="font-family:sans-serif;max-width:480px"><div style="background:#0D2030;padding:16px 20px;border-radius:10px 10px 0 0"><h3 style="color:#fff;margin:0;font-size:16px">✈️ Vendor Response Received</h3></div><div style="padding:20px;border:1px solid #e2e8f0;border-radius:0 0 10px 10px"><p>A vendor has responded to your requirement: <strong>${requirement.title || requirement.description?.slice(0,60)}</strong></p><div style="background:#f8fafc;border-radius:8px;padding:14px;margin:12px 0"><p style="font-weight:700;color:#0D2030">${vendor?.name || "Vendor"}</p><p style="color:#374151">${req.body.message}</p>${req.body.price_offered ? `<p style="color:#0D9488;font-weight:600">Offered price: ₹${Number(req.body.price_offered).toLocaleString()}</p>` : ""}</div><p style="color:#64748b;font-size:13px">Log in to the CRM to view all responses.</p></div></div>`;
+      await sendCrmEmail(requirement.contact_email, "Vendor Response — " + (requirement.title || "Your Requirement"), html).catch(() => {});
+    }
+    res.status(201).json(response);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get("/api/vendor-room/requirements/:id/responses", async (req, res) => {
+  const responses = await vrGet(`vendor_resp_${req.params.id}`);
+  res.json(responses);
 });
 
 // Delete portal
